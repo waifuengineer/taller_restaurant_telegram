@@ -26,3 +26,14 @@ escenario por escenario, de forma descriptiva — no prescriptiva.
 mesero y cocinero; las de admin (dueña) y la arquitectura están pendientes,
 y el código todavía no empieza. El repo va creciendo con cada video de la
 serie.
+
+## License
+
+This project is licensed under the Beerware License (Revision 42).
+
+You can do whatever you want with this code. If we meet some day, and you
+think this stuff is worth it, you can buy me a beer (or a coffee) in return.
+
+☕ Support via Ko-fi: [ko-fi.com/waifu_engineer](https://ko-fi.com/waifu_engineer)
+
+See [LICENSE](LICENSE) for the full license text.

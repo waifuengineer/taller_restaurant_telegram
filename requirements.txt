@@ -1,0 +1,7 @@
+langgraph
+langchain
+langchain-deepseek
+langchain-anthropic
+rethinkdb
+redis
+pytest

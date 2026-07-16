@@ -123,3 +123,15 @@ Feature: Mensaje que no se entiende
     When escribe algo que no se entiende como una orden
     Then el bot pide aclaración en vez de inventar una orden
 ```
+
+## Ordenar algo que no está en el catálogo
+
+```gherkin
+Feature: Ordenar algo que no está en el catálogo
+
+  Scenario: El mesero pide un producto inexistente
+    Given hay un catálogo de productos dado de alta
+    When el mesero pide algo que no existe en el catálogo
+    Then el bot avisa que ese producto no existe y no captura nada
+         (no inventa el producto)
+```

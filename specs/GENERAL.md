@@ -42,6 +42,11 @@ Del lado del mesero ([features/mesero.md](features/mesero.md)):
 - Reabrir una mesa después de pagada
 - Mensaje que no se entiende
 
+Del lado del admin ([features/admin.md](features/admin.md)):
+
+- Dar de alta / baja meseros
+- Alta de productos
+
 Del lado del cocinero ([features/cocinero.md](features/cocinero.md)):
 
 - Ver órdenes en el tablero del cocinero
@@ -53,9 +58,9 @@ Del lado del cocinero ([features/cocinero.md](features/cocinero.md)):
 
 ## Fuera de alcance (por ahora)
 
-- **Reportes de la dueña** ([features/admin.md](features/admin.md)): se
-  especifican cuando las partes previas estén resueltas — no se diseñan
-  reportes sobre data que todavía no existe.
+- **Reportes de la dueña** ([features/admin.md](features/admin.md)): los
+  reportes y el corte de caja siguen pendientes de especificar — no se diseñan
+  sobre data que todavía no existe.
 - **Arquitectura** ([ARQUITECTURA.md](../specs/ARQUITECTURA.md)): harina de
   otro costal; este documento describe qué hace el sistema, no cómo se
   construye.

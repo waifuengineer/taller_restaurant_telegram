@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cocina</title>
+  <link rel="stylesheet" href="/estilos.css">
+  <script src="/htmx.min.js"></script>
+  <script src="/htmx-ws.min.js"></script>
+</head>
+<body>
+  <!-- Pide /sesion: si hay cookie del día llega el tablero, si no el formulario del código. -->
+  <div id="app" hx-get="/sesion" hx-trigger="load">Cargando…</div>
+</body>
+</html>

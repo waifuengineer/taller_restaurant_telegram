@@ -1,0 +1,31 @@
+name = "taqueria"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# La web del cocinero (index.html, CSS, htmx) se sube junto con el Worker.
+# Si la URL es un archivo de public/, Cloudflare lo entrega sin despertar el código.
+[assets]
+directory = "./public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "taqueria"
+database_id = "REEMPLAZAR-con-el-id-que-da-wrangler-d1-create"
+migrations_dir = "migrations"
+
+[[durable_objects.bindings]]
+name = "COCINA"
+class_name = "Cocina"
+
+# En el plan Free solo existen los Durable Objects respaldados por SQLite.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Cocina"]
+
+[vars]
+ADMIN_PHONE = "+520000000000"
+BRAIN_MODEL = "deepseek-chat"
+
+# Secretos (wrangler secret put …; en local van en .dev.vars):
+#   DEEPSEEK_API_KEY, TELEGRAM_WEBHOOK_SECRET, CODE_SECRET

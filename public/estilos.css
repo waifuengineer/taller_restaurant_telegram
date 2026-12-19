@@ -1,0 +1,84 @@
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  background: #2b2b2b;
+  color: #222;
+}
+
+/* El tendedero: las cards se cuelgan en orden de llegada. */
+#tablero {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 16px;
+  align-items: flex-start;
+}
+
+.card {
+  position: relative;
+  width: 240px;
+  padding: 14px 16px 16px;
+  background: #fff59d;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+  animation: llega 0.3s ease-out;
+}
+
+.card.corregida { background: #ffcc80; }
+
+.card header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-right: 56px;
+}
+
+.card .label { font-size: 1.5rem; font-weight: 700; text-transform: uppercase; }
+.card time { font-size: 0.9rem; color: #555; }
+.card ul { margin: 10px 0 0; padding: 0; list-style: none; font-size: 1.25rem; }
+.card li { padding: 4px 0; }
+.card em { display: block; font-size: 1rem; color: #b71c1c; }
+
+/* La X grandota: fácil de atinarle con los dedos grasosos. */
+.card .x {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 56px;
+  height: 56px;
+  border: none;
+  border-radius: 50%;
+  background: #c62828;
+  color: #fff;
+  font-size: 1.8rem;
+  cursor: pointer;
+}
+
+#deshacer { padding: 0 16px; }
+#deshacer:empty { display: none; }
+#deshacer button {
+  margin-top: 16px;
+  padding: 12px 20px;
+  font-size: 1.1rem;
+  border: none;
+  border-radius: 8px;
+  background: #eee;
+}
+
+.entrar {
+  max-width: 320px;
+  margin: 15vh auto;
+  padding: 24px;
+  background: #fff;
+  border-radius: 12px;
+  text-align: center;
+}
+.entrar input { width: 100%; font-size: 2rem; text-align: center; letter-spacing: 0.3em; padding: 8px; }
+.entrar button { margin-top: 12px; width: 100%; padding: 12px; font-size: 1.2rem; }
+.entrar .error { color: #c62828; }
+
+@keyframes llega {
+  from { transform: translateY(-20px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}

@@ -24,21 +24,26 @@ escenario por escenario, de forma descriptiva — no prescriptiva.
 
 🚧 **Proyecto en curso.**
 
-El cerebro ya está: un grafo LangGraph de cajitas donde la IA entiende el
-lenguaje natural del mesero o del admin, y el código es el que toca la base de
-datos y arma la respuesta. El canal de línea de comandos (CLI) está listo para
-probarlo hoy mismo.
+Todo corre en Cloudflare, en el plan gratuito y sin tarjeta:
 
-Pendiente: el canal de Telegram (webhook) y el tablero del cocinero (web).
+- **Cerebro**: un grafo LangGraph.js de cajitas donde la IA entiende el
+  lenguaje natural del mesero o del admin, y el código es el que toca la base
+  de datos y arma la respuesta.
+- **Telegram**: webhook al Worker.
+- **Tablero del cocinero**: una página con HTMX que recibe las comandas al
+  instante por WebSocket (Durable Object "Cocina"). Se entra con un código
+  del día que el bot da con `/codigo`.
+- **Base**: SQLite (D1).
 
-Las especificaciones de gestión (alta/baja de meseros y productos) ya existen.
-Los reportes de la dueña (corte de caja) siguen pendientes — no se diseñan
-sobre data que todavía no existe.
+Pendiente: dictar por voz, precios y total en pesos, registrar el pago aparte
+de la cuenta, y el corte de caja de la dueña (no se diseña sobre data que
+todavía no existe).
 
 ## Specs
 
 - [`specs/GENERAL.md`](specs/GENERAL.md) — descripción general, actores y features
-- [`specs/base_de_datos.md`](specs/base_de_datos.md) — RethinkDB (órdenes, productos, meseros) y Redis (contexto efímero)
+- [`specs/ARQUITECTURA.md`](specs/ARQUITECTURA.md) — Cloudflare Workers + D1 + Durable Object, límites del plan Free, seguridad del tablero
+- [`specs/base_de_datos.md`](specs/base_de_datos.md) — tablas de SQLite
 - [`specs/topologia_ai.md`](specs/topologia_ai.md) — la idea de las cajitas: cómo fluye un mensaje por el cerebro
 
 Features escenario por escenario:
@@ -49,63 +54,115 @@ Features escenario por escenario:
 
 ## Cómo correr
 
-### Infraestructura
+Necesitas Node 20 o más nuevo.
 
 ```bash
-docker compose up -d
-python3.13 -m venv venv
-./venv/bin/pip install -r requirements.txt
-./venv/bin/python -m taqueria.db.setup
+npm install
 ```
 
-### Variables de entorno
-
-| Variable | Obligatoria | Default | Descripción |
-|---|---|---|---|
-| `ADMIN_PHONE` | sí | — | Número de teléfono de la dueña (e.g. `+521555000000`) |
-| `BRAIN_MODEL` | no | `deepseek:deepseek-chat` | Modelo LangChain a usar |
-| `DEEPSEEK_API_KEY` | si usas DeepSeek | — | API key del proveedor del modelo |
-
-### Ejemplos con el CLI
-
-**Como admin — dar de alta un producto:**
+### En local
 
 ```bash
-./venv/bin/python -m taqueria.channels.cli --chat $ADMIN_PHONE \
-  "da de alta el producto taco de asada"
+cp .dev.vars.example .dev.vars      # pon tu DEEPSEEK_API_KEY
+npm run db:local                    # crea las tablas en el SQLite local
+npm run dev                         # http://localhost:8787
 ```
 
-**Como admin — registrar un mesero:**
+En `wrangler.toml` cambia `ADMIN_PHONE` por el número de la dueña, como lo
+manda Telegram: `+52` y los 10 dígitos, sin el `1`.
+
+Con `npm run dev` corriendo, habla con el cerebro sin Telegram:
 
 ```bash
-./venv/bin/python -m taqueria.channels.cli --chat $ADMIN_PHONE \
-  "da de alta al mesero +521555000001"
-```
+# Como admin: dar de alta un producto y un mesero
+npm run chat -- +528100000000 "da de alta el producto taco de asada"
+npm run chat -- +528100000000 "da de alta al mesero +528111111111"
 
-**Como mesero — tomar una orden y pedir la cuenta (modo REPL):**
-
-```bash
-./venv/bin/python -m taqueria.channels.cli --chat +521555000001
+# Como mesero, en modo REPL
+npm run chat -- +528111111111
 > mesa 1, 2 de asada sin cebolla
 > la cuenta de la mesa 1
 ```
 
-### Tests
+El tablero está en http://localhost:8787. El código del día lo da el bot con
+`/codigo`; en local sale con `npm run chat -- +528100000000 /codigo`.
+
+### Pruebas
 
 ```bash
-./venv/bin/python -m pytest -q
+npm test
 ```
+
+Corren dentro del runtime de Workers con D1 y el Durable Object locales. El
+LLM nunca se llama: cada prueba le da al cerebro la salida estructurada que
+daría DeepSeek.
+
+### Subirlo a Cloudflare
+
+1. Entra a tu cuenta: `npx wrangler login`.
+2. Crea la base y copia el `database_id` que te da en `wrangler.toml`:
+
+   ```bash
+   npx wrangler d1 create taqueria
+   npm run db:remote
+   ```
+
+3. Guarda los secretos:
+
+   ```bash
+   npx wrangler secret put DEEPSEEK_API_KEY
+   npx wrangler secret put TELEGRAM_WEBHOOK_SECRET   # inventa uno largo
+   npx wrangler secret put CODE_SECRET               # otro distinto
+   ```
+
+4. Sube todo: `npm run deploy`. Te da una URL como
+   `https://taqueria.<tu-subdominio>.workers.dev`.
+5. Dile a Telegram a dónde mandar los mensajes (el token te lo da @BotFather;
+   el secreto es el mismo de `TELEGRAM_WEBHOOK_SECRET`):
+
+   ```bash
+   curl "https://api.telegram.org/bot<TOKEN>/setWebhook" \
+     -d url=https://taqueria.<tu-subdominio>.workers.dev/telegram \
+     -d secret_token=<TELEGRAM_WEBHOOK_SECRET>
+   ```
+
+La primera vez que alguien le escribe al bot, el bot le pide compartir su
+número con un botón. Así sabe quién es la dueña y quién es mesero.
+
+### Respaldo
+
+```bash
+npx wrangler d1 export taqueria --remote --output respaldo.sql
+```
+
+### Variables
+
+| Nombre | Dónde | Descripción |
+|---|---|---|
+| `ADMIN_PHONE` | `wrangler.toml` | Número de la dueña (`+5281…`) |
+| `BRAIN_MODEL` | `wrangler.toml` | Modelo de DeepSeek, por defecto `deepseek-chat` |
+| `DEEPSEEK_API_KEY` | secreto | API key de DeepSeek |
+| `TELEGRAM_WEBHOOK_SECRET` | secreto | Lo que Telegram manda en el header secreto del webhook |
+| `CODE_SECRET` | secreto | Semilla del código del día del tablero |
+| `DEV_CHAT` | solo `.dev.vars` | `1` habilita `npm run chat` |
 
 ## Estructura del repo
 
 ```
-specs/          especificaciones (GENERAL, base_de_datos, topologia_ai, features/)
-taqueria/
-  brain/        grafo LangGraph: clasificar → extraer → actuar
-  services/     lógica de negocio (órdenes, productos, meseros)
-  db/           acceso a RethinkDB y Redis; setup inicial
-  channels/     puntos de entrada (cli.py; telegram pendiente)
-tests/          pruebas con pytest
+specs/        especificaciones (GENERAL, ARQUITECTURA, base_de_datos, topologia_ai, features/)
+migrations/   esquema de SQLite (D1)
+public/       web del cocinero: index.html, estilos, htmx (Static Assets)
+src/
+  index.ts    entrada del Worker
+  app.ts      rutas
+  brain/      grafos LangGraph.js: clasificar → extraer → actuar
+  services/   lógica de negocio (catálogo, órdenes, comandas, contexto)
+  telegram.ts webhook del bot
+  access.ts   código del día, cookie y tope de intentos
+  cocina.ts   Durable Object que empuja el tablero por WebSocket
+  board.ts    HTML de las cards
+scripts/      chat.mjs para hablar con el cerebro en local
+test/         pruebas con vitest
 ```
 
 ## License

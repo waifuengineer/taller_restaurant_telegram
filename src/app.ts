@@ -1,0 +1,81 @@
+// Rutas del Worker. Lo que no está aquí (la página, el CSS, htmx) lo sirve Static Assets.
+import { boardShell, loginForm } from "./board";
+import { checkCode, clearFailures, dailyCode, hasSession, isBlocked, registerFailure, sessionCookie } from "./access";
+import { handleMessage } from "./brain";
+import { cocinaStub } from "./cocina";
+import type { Env, Model } from "./env";
+import { notifyDispatched, notifyFullBoard, notifyKitchen } from "./kitchen";
+import { dispatchTicket, getTicket, undoDispatch } from "./services/tickets";
+import { handleTelegram } from "./telegram";
+
+// Las pruebas pasan un modelo simulado; en producción se crea el de DeepSeek.
+export type Deps = { model?: Model };
+
+function html(body: string, init: ResponseInit = {}): Response {
+  const headers = new Headers(init.headers);
+  headers.set("Content-Type", "text/html; charset=utf-8");
+  return new Response(body, { ...init, headers });
+}
+
+function clientIp(request: Request): string {
+  return request.headers.get("CF-Connecting-IP") ?? "local";
+}
+
+export async function handleRequest(request: Request, env: Env, deps: Deps = {}): Promise<Response> {
+  const url = new URL(request.url);
+  const { pathname } = url;
+  const method = request.method;
+
+  if (method === "POST" && pathname === "/telegram") {
+    return handleTelegram(request, env, deps.model);
+  }
+
+  if (method === "GET" && pathname === "/sesion") {
+    return html((await hasSession(request, env.CODE_SECRET)) ? boardShell() : loginForm());
+  }
+
+  if (method === "POST" && pathname === "/entrar") {
+    const ip = clientIp(request);
+    if (await isBlocked(env.DB, ip)) {
+      return html(loginForm("Demasiados intentos. Espera 15 minutos."));
+    }
+    const form = await request.formData();
+    if (!(await checkCode(env.CODE_SECRET, String(form.get("codigo") ?? "")))) {
+      await registerFailure(env.DB, ip);
+      return html(loginForm("Código incorrecto."));
+    }
+    await clearFailures(env.DB, ip);
+    return html(boardShell(), { headers: { "Set-Cookie": await sessionCookie(env.CODE_SECRET) } });
+  }
+
+  if (method === "GET" && pathname === "/ws") {
+    if (request.headers.get("Upgrade") !== "websocket") return new Response("Se esperaba un WebSocket", { status: 426 });
+    const origin = request.headers.get("Origin");
+    if (origin && origin !== url.origin) return new Response("Origen no permitido", { status: 403 });
+    if (!(await hasSession(request, env.CODE_SECRET))) return new Response("Sin sesión", { status: 401 });
+    return cocinaStub(env).fetch(request);
+  }
+
+  const ticketRoute = pathname.match(/^\/comandas\/(\d+)\/(despachar|deshacer)$/);
+  if (method === "POST" && ticketRoute) {
+    if (!(await hasSession(request, env.CODE_SECRET))) return new Response("Sin sesión", { status: 401 });
+    const id = Number(ticketRoute[1]);
+    if (ticketRoute[2] === "despachar") {
+      if (await dispatchTicket(env.DB, id)) await notifyDispatched(env, (await getTicket(env.DB, id))!);
+    } else if (await undoDispatch(env.DB, id)) {
+      await notifyFullBoard(env);
+    }
+    return new Response(null, { status: 204 });
+  }
+
+  // Solo para desarrollo: hablar con el cerebro sin Telegram (npm run chat).
+  if (method === "POST" && pathname === "/dev/chat" && env.DEV_CHAT === "1") {
+    const { phone, text } = (await request.json()) as { phone: string; text: string };
+    if (text.trim() === "/codigo") return Response.json({ reply: await dailyCode(env.CODE_SECRET) });
+    const { reply, kitchen } = await handleMessage(env, phone, text, deps.model);
+    await notifyKitchen(env, kitchen);
+    return Response.json({ reply });
+  }
+
+  return new Response("No encontrado", { status: 404 });
+}

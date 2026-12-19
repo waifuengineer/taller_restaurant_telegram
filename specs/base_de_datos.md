@@ -63,7 +63,9 @@ Es el corazón del sistema: la cuenta de una mesa. Cada orden tiene:
 - **Teléfono del mesero** que la abrió.
 - **Estado**: abierta o cerrada. Una orden cerrada es definitiva — no se
   reabre.
-- **Fechas** de creación y de cierre.
+- **Fechas** de creación y de cierre. La de cierre es la del cobro: el corte de
+  caja cuenta cada venta en la jornada en que se cobró. Hay un índice por
+  estado y fecha de cierre para que el corte no lea toda la tabla.
 
 Un índice único sobre la clave, solo para las órdenes abiertas, hace que la
 base misma impida dos órdenes abiertas con la misma clave.

@@ -35,7 +35,9 @@ Todo corre en Cloudflare, en el plan gratuito y sin tarjeta:
   del día que el bot da con `/codigo`.
 - **Base**: SQLite (D1).
 
-Pendiente: dictar por voz y el corte de caja de la dueña.
+Pendiente: dictar por voz. El corte de caja ya da lo cobrado y lo vendido por
+platillo; las gráficas, márgenes y la sugerencia de cuánta carne comprar
+quedan para cuando haya semanas de datos.
 
 ## Specs
 
@@ -75,6 +77,7 @@ Con `npm run dev` corriendo, habla con el cerebro sin Telegram:
 # Como admin: dar de alta un producto con precio, cambiarlo y dar de alta un mesero
 npm run chat -- +528100000000 "da de alta el taco de asada a 18"
 npm run chat -- +528100000000 "el taco de asada ahora a 20"
+npm run chat -- +528100000000 "corte de hoy"
 npm run chat -- +528100000000 "da de alta al mesero +528111111111"
 
 # Como mesero, en modo REPL
@@ -142,6 +145,7 @@ npx wrangler d1 export taqueria --remote --output respaldo.sql
 | `ADMIN_PHONE` | `wrangler.toml` | Número de la dueña (`+5281…`) |
 | `BRAIN_MODEL` | `wrangler.toml` | Modelo de DeepSeek, por defecto `deepseek-chat` |
 | `BILL_CLOSES_ORDER` | `wrangler.toml` | `"true"` hace que pedir la cuenta cierre la orden; por defecto `"false"` y se cierra con "ya pagó la mesa X" |
+| `BUSINESS_DAY_START_HOUR` | `wrangler.toml` | Hora en que empieza la jornada del corte (por defecto `"6"`: de 6 AM a 5:59 AM) |
 | `DEEPSEEK_API_KEY` | secreto | API key de DeepSeek |
 | `TELEGRAM_WEBHOOK_SECRET` | secreto | Lo que Telegram manda en el header secreto del webhook |
 | `CODE_SECRET` | secreto | Semilla del código del día del tablero |

@@ -7,6 +7,8 @@ export interface Env {
   BRAIN_MODEL?: string;
   // "true": pedir la cuenta también cierra la orden. Por defecto no: se cierra con "ya pagó".
   BILL_CLOSES_ORDER?: string;
+  // Hora local en que empieza la jornada para el corte de caja (default 6: de 6 AM a 5:59 AM).
+  BUSINESS_DAY_START_HOUR?: string;
   DEEPSEEK_API_KEY: string;
   TELEGRAM_WEBHOOK_SECRET: string;
   CODE_SECRET: string;

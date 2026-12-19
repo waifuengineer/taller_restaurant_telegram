@@ -3,7 +3,7 @@ import type { LangGraphRunnableConfig } from "@langchain/langgraph";
 import type { Model } from "../env";
 
 // Lo que cada nodo recibe en config.configurable.
-export type Deps = { db: D1Database; model: Model; billClosesOrder: boolean };
+export type Deps = { db: D1Database; model: Model; billClosesOrder: boolean; businessDayStartHour: number };
 
 export function deps(config: LangGraphRunnableConfig): Deps {
   return config.configurable as Deps;

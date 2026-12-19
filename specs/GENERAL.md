@@ -45,7 +45,9 @@ Del lado del mesero ([features/mesero.md](features/mesero.md)):
 Del lado del admin ([features/admin.md](features/admin.md)):
 
 - Dar de alta / baja meseros
-- Alta de productos
+- Alta de productos con precio
+- Cambiar el precio de un producto
+- Corte de caja
 
 Del lado del cocinero ([features/cocinero.md](features/cocinero.md)):
 
@@ -58,9 +60,9 @@ Del lado del cocinero ([features/cocinero.md](features/cocinero.md)):
 
 ## Fuera de alcance (por ahora)
 
-- **Reportes de la dueña** ([features/admin.md](features/admin.md)): los
-  reportes y el corte de caja siguen pendientes de especificar — no se diseñan
-  sobre data que todavía no existe.
+- **Reportes de la dueña más allá del corte** ([features/admin.md](features/admin.md)):
+  gráficas de venta por día, márgenes y la sugerencia de cuánta carne
+  comprar. Se diseñan cuando haya semanas de datos reales.
 - **Arquitectura**: harina de otro costal; este documento describe qué hace
   el sistema, no cómo se construye. El cómo está en
   [ARQUITECTURA.md](ARQUITECTURA.md).

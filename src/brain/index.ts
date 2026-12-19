@@ -31,7 +31,14 @@ export async function handleMessage(
   const role = await resolveRole(env, phone);
   if (!role) return { reply: REJECTION, kitchen: [] };
 
-  const config = { configurable: { db: env.DB, model, billClosesOrder: env.BILL_CLOSES_ORDER === "true" } };
+  const config = {
+    configurable: {
+      db: env.DB,
+      model,
+      billClosesOrder: env.BILL_CLOSES_ORDER === "true",
+      businessDayStartHour: Number(env.BUSINESS_DAY_START_HOUR ?? "6"),
+    },
+  };
   const initialState = { chatId: phone, message: text };
   const finalState: any =
     role === "admin"

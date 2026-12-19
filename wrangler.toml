@@ -28,6 +28,8 @@ ADMIN_PHONE = "+520000000000"
 BRAIN_MODEL = "deepseek-chat"
 # "true" = pedir la cuenta también cierra la orden. Por defecto no: se cierra con "ya pagó la mesa X".
 BILL_CLOSES_ORDER = "false"
+# Hora local (Monterrey) en que empieza la jornada del corte de caja: de 6 AM a 5:59 AM del día siguiente.
+BUSINESS_DAY_START_HOUR = "6"
 
 # Secretos (wrangler secret put …; en local van en .dev.vars):
 #   DEEPSEEK_API_KEY, TELEGRAM_WEBHOOK_SECRET, CODE_SECRET

@@ -11,6 +11,7 @@ import {
   setPrice,
   toCents,
 } from "../services/catalog";
+import { buildReport, businessDate, reportText } from "../services/report";
 import { ask, deps, orNull } from "./shared";
 
 export const AdminState = Annotation.Root({
@@ -20,6 +21,7 @@ export const AdminState = Annotation.Root({
   extractedWaiter: Annotation<{ phone: string } | null>,
   extractedProduct: Annotation<{ name: string; details: string | null; price: number | null } | null>,
   extractedPrice: Annotation<{ product_id: string | null; requested: string; price: number } | null>,
+  extractedReport: Annotation<{ date: string | null } | null>,
   reply: Annotation<string | null>,
 });
 type State = typeof AdminState.State;
@@ -32,12 +34,13 @@ const CLASSIFY_SYSTEM = `Eres el asistente del administrador de un taquero. Clas
 - "remove_waiter": quiere dar de baja a un mesero
 - "add_product": quiere agregar un producto nuevo al menú (puede traer su precio)
 - "set_price": quiere ponerle o cambiarle el precio a un producto que ya está en el menú
+- "report": pide el corte de caja o cuánto se vendió en un día
 - "other": cualquier otro mensaje
 
 Responde solo con la categoría exacta.`;
 
 export const ClassifySchema = z.object({
-  intent: z.enum(["add_waiter", "remove_waiter", "add_product", "set_price", "other"]),
+  intent: z.enum(["add_waiter", "remove_waiter", "add_product", "set_price", "report", "other"]),
 });
 
 async function classify(state: State, config: Config) {
@@ -170,12 +173,46 @@ async function actSetPrice(state: State, config: Config) {
   return { reply: `Listo, '${product.name}' ahora cuesta ${formatPrice(priceCents)}${before}.` };
 }
 
+// ─── Corte de caja ───────────────────────────────────────────────────────────
+
+const EXTRACT_REPORT_SYSTEM = `Eres el asistente del administrador de un taquero. Te piden el corte de caja de un día.
+Devuelve la fecha del corte en formato AAAA-MM-DD.
+- "corte de hoy", "corte" sin fecha o "cuánto vendimos": null
+- "ayer", "antier", "el viernes", "el 17 de diciembre": calcula la fecha a partir de la fecha de hoy que te doy`;
+
+export const ReportSchema = z.object({
+  date: z.string().nullable().describe("Fecha AAAA-MM-DD del corte, o null para hoy"),
+});
+
+async function extractReport(state: State, config: Config) {
+  const { model, businessDayStartHour } = deps(config);
+  const today = businessDate(businessDayStartHour);
+  const result = await ask<z.infer<typeof ReportSchema>>(
+    model, "admin_report", ReportSchema, EXTRACT_REPORT_SYSTEM, `Hoy es ${today}.\n\nMensaje: ${state.message}`,
+  );
+  return { extractedReport: { date: orNull(result.date) } };
+}
+
+async function actReport(state: State, config: Config) {
+  const { db, businessDayStartHour } = deps(config);
+  const today = businessDate(businessDayStartHour);
+  const date = state.extractedReport!.date ?? today;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) {
+    return { reply: "No entendí de qué día quieres el corte. Dime por ejemplo \"corte de hoy\" o \"corte del 17 de diciembre\"." };
+  }
+  if (date > today) return { reply: "Ese día todavía no llega, no hay corte." };
+
+  // Lo que sigue abierto solo tiene sentido en el corte de la jornada actual.
+  const report = await buildReport(db, date, businessDayStartHour, date === today);
+  return { reply: reportText(report) };
+}
+
 // ─── Otro ────────────────────────────────────────────────────────────────────
 
 async function actOther() {
   return {
     reply:
-      "No entendí tu mensaje. Puedes dar de alta o de baja meseros, agregar productos al menú o cambiarles el precio.",
+      "No entendí tu mensaje. Puedes dar de alta o de baja meseros, agregar productos al menú, cambiarles el precio o pedir el corte de caja.",
   };
 }
 
@@ -186,6 +223,7 @@ function routeIntent(state: State): string {
   if (state.intent === "remove_waiter") return "extract_remove_waiter";
   if (state.intent === "add_product") return "extract_add_product";
   if (state.intent === "set_price") return "extract_price";
+  if (state.intent === "report") return "extract_report";
   return "act_other";
 }
 
@@ -200,6 +238,8 @@ export const adminGraph = new StateGraph(AdminState)
   .addNode("act_add_product", actAddProduct)
   .addNode("extract_price", extractPrice)
   .addNode("act_set_price", actSetPrice)
+  .addNode("extract_report", extractReport)
+  .addNode("act_report", actReport)
   .addNode("act_other", actOther)
   .addEdge(START, "classify")
   .addConditionalEdges("classify", routeIntent, [
@@ -207,8 +247,11 @@ export const adminGraph = new StateGraph(AdminState)
     "extract_remove_waiter",
     "extract_add_product",
     "extract_price",
+    "extract_report",
     "act_other",
   ])
+  .addEdge("extract_report", "act_report")
+  .addEdge("act_report", END)
   .addEdge("extract_add_waiter", "act_add_waiter")
   .addEdge("extract_remove_waiter", "act_remove_waiter")
   .addEdge("extract_add_product", "act_add_product")

@@ -6,9 +6,11 @@ export type Product = {
   created_at: number;
 };
 
-/** Recibe centavos: 1800 -> "$18", 1850 -> "$18.50". */
+/** Recibe centavos: 1800 -> "$18", 1850 -> "$18.50", 124000 -> "$1,240". */
 export function formatPrice(cents: number): string {
-  return cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`;
+  const decimals = cents % 100 === 0 ? 0 : 2;
+  const pesos = new Intl.NumberFormat("es-MX", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  return `$${pesos.format(cents / 100)}`;
 }
 
 /** Pesos (como los dice el modelo) a centavos. */

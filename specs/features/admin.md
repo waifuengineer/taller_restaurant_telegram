@@ -100,17 +100,59 @@ Feature: Dar de alta un producto que ya existe
          y no crea un duplicado
 ```
 
+## Corte de caja
+
+```gherkin
+Feature: Corte de caja
+
+  Scenario: La dueña pide el corte al cierre
+    Given hoy se cobraron varias mesas
+    When la dueña escribe "corte de hoy"
+    Then recibe cuánto se cobró en pesos y en cuántas órdenes
+         y cuántos se vendieron de cada platillo, con su importe,
+         del que más se vendió al que menos
+
+  Scenario: El cierre es después de medianoche
+    Given el local cierra a las dos de la mañana
+    When la dueña escribe "corte de hoy" a las 2:00 AM
+    Then el corte es de la jornada que acaba de terminar, no del día nuevo
+         (la jornada empieza a las 6:00 AM y termina a las 5:59 AM)
+
+  Scenario: Corte de otro día
+    Given el 17 de diciembre se cobraron mesas
+    When la dueña escribe "corte de ayer" o "corte del 17 de diciembre"
+    Then recibe el corte de esa jornada
+
+  Scenario: Quedan mesas sin cobrar
+    Given la mesa cuatro sigue abierta
+    When la dueña pide el corte de hoy
+    Then el corte avisa cuántas órdenes siguen abiertas, cuáles son
+         y cuánto llevan, aparte de lo cobrado
+
+  Scenario: Se vendió algo sin precio
+    Given se cobró una orden con una gringa sin precio
+    When la dueña pide el corte de ese día
+    Then el corte avisa cuántos platillos sin precio no se sumaron
+
+  Scenario: Un día sin ventas
+    Given no se cobró ninguna orden ese día
+    When la dueña pide el corte
+    Then el bot avisa que no se cobró nada (no regresa un total en cero como si nada)
+```
+
 ---
 
 ## Notas
 
 - La dueña consulta el corte de caja al final del día. Ese corte es el dolor
   que justifica todo el sistema (ver [GENERAL.md](../GENERAL.md)).
-- La idea vendida: al cierre, con un botón, una IA le dice cuánto vendió de
-  cada cosa, grafica la venta por día, saca los márgenes solos y sugiere
-  cuánta carne comprar mañana según las últimas semanas.
-- Los **reportes** se especifican hasta que las features de mesero y cocinero
-  estén resueltas: no se diseñan reportes sobre data que todavía no existe.
+- Una venta cuenta el día en que se **cobró** (cuando el mesero avisó "ya
+  pagó"), no el día en que se pidió.
+- La hora en que empieza la jornada es un setting (`BUSINESS_DAY_START_HOUR`,
+  por default 6) porque cada local cierra a una hora distinta.
+- La idea vendida va más allá del corte: que una IA grafique la venta por día,
+  saque los márgenes solos y sugiera cuánta carne comprar mañana según las
+  últimas semanas. Eso queda para cuando haya semanas de datos reales.
 
 - **Precios**: se guardan en pesos con centavos. Un producto sin precio se
   puede ordenar igual (no se frena el servicio por eso), pero la cuenta lo

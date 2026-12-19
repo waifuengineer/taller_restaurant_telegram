@@ -73,7 +73,7 @@ El clasificador reconoce cinco intenciones:
 
 ## Intenciones del admin
 
-El clasificador del admin reconoce cinco intenciones:
+El clasificador del admin reconoce seis intenciones:
 
 - **Alta de mesero** — registrar un número de teléfono para que pueda operar.
 - **Baja de mesero** — quitar un número registrado.
@@ -82,6 +82,8 @@ El clasificador del admin reconoce cinco intenciones:
 - **Precio** — ponerle o cambiarle el precio a un producto que ya existe. El
   extractor recibe el catálogo para devolver el id del producto, igual que el
   del mesero.
+- **Corte** — el corte de caja de una jornada. El extractor solo saca la fecha
+  (recibe la fecha de hoy para resolver "ayer"); las sumas las hace el código.
 - **Otro** — válvula de escape, misma lógica que en el mesero.
 
 ---

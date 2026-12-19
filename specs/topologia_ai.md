@@ -5,9 +5,10 @@
 El sistema tiene una entrada única: un identificador de chat y un texto. Lo
 que salga al otro lado es también texto. Nada más cruza esa frontera.
 
-Hoy el canal es la CLI: un proceso que lee stdin y escribe stdout. Cuando
-llegue Telegram, será un webhook que recibe el update y pone en el mismo punto
-de entrada el número de teléfono y el texto transcrito. **El cerebro no sabe,
+El canal de producción es Telegram: un webhook que recibe el update, traduce
+el id de Telegram al teléfono del usuario y pone en el mismo punto de entrada
+el teléfono y el texto. Para desarrollo hay además `npm run chat`, que habla
+con el mismo punto de entrada sin Telegram. **El cerebro no sabe,
 ni le importa, qué canal lo llama.** El canal solo transporta; no decide nada.
 
 ---
@@ -80,8 +81,8 @@ El clasificador del admin reconoce cuatro intenciones:
 ## Estado sin memoria entre turnos
 
 El grafo no tiene checkpointer: cada mensaje arranca desde cero. Todo lo que
-el mesero "recuerda" entre un mensaje y el siguiente está externalizado en
-Redis:
+el mesero "recuerda" entre un mensaje y el siguiente está externalizado en la
+tabla `waiter_context`, con vencimiento de 5 minutos:
 
 - La **orden activa**: qué orden está en mano para no tener que repetir la
   clave en cada mensaje.
@@ -89,9 +90,23 @@ Redis:
   todavía a qué mesa van.
 
 Esto mantiene el grafo simple y reproducible: con el mensaje entrante y el
-contenido de Redis en ese instante, cualquier turno puede replay arse. Las
-instantáneas de turno en RethinkDB guardan exactamente esa información para
+contexto del mesero en ese instante, cualquier turno puede repetirse. Las
+instantáneas de la tabla `turns` guardan exactamente esa información para
 depuración (ver [base_de_datos.md](base_de_datos.md)).
+
+El grafo se compila una vez al cargar el Worker. La base de datos y el modelo
+le llegan a cada cajita en la configuración de la invocación; así las pruebas
+le pasan un modelo simulado que regresa la salida estructurada que daría el
+LLM (ver [ARQUITECTURA.md](ARQUITECTURA.md)).
+
+---
+
+## Avisos a la cocina
+
+Las cajitas de acción que tocan una orden también dicen qué comandas
+cambiaron: una nueva, una actualizada o una que se quedó vacía. El cerebro
+regresa esa lista junto con la respuesta, y el Worker se la pasa al Durable
+Object "Cocina" para que la tablet se actualice al instante.
 
 ---
 
@@ -99,7 +114,7 @@ depuración (ver [base_de_datos.md](base_de_datos.md)).
 
 Cuando el mesero manda ítems pero no dice a qué mesa corresponden y no hay
 orden activa, el extractor devuelve los ítems sin clave. La cajita de acción
-los guarda en Redis como pendientes y responde: "¿Para qué mesa u orden es?"
+los guarda en `waiter_context` como pendientes y responde: "¿Para qué mesa u orden es?"
 
 El siguiente mensaje del mesero puede traer solo la clave. La cajita de acción
 detecta que hay ítems pendientes y crea la orden en ese momento. Así el mesero

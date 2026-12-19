@@ -1,24 +1,21 @@
 # Base de datos
 
-## Por qué dos almacenes
+## Un solo almacén: SQLite (D1)
 
-El sistema distingue dos tipos de información con naturalezas opuestas:
+Todo vive en una base SQLite administrada por Cloudflare (D1). El esquema
+está en [`migrations/`](../migrations/) y se aplica con
+`wrangler d1 migrations apply`.
 
-La **información durable** —el catálogo de productos, los meseros registrados,
-las órdenes y su historial— tiene que sobrevivir reinicios y servir de insumo
-para el corte de caja. Vive en RethinkDB, una base documental que el taller
-levanta con docker-compose.
+Antes había dos almacenes: RethinkDB para lo durable y Redis para lo que
+dura minutos. Ahora los dos viven en SQLite: lo efímero es una tabla con
+columna de vencimiento que se lee solo si no ha vencido (ver
+[ARQUITECTURA.md](ARQUITECTURA.md) para el porqué).
 
-La **información conversacional** —qué orden tiene activa cada mesero en este
-momento, o los ítems que mandó sin decir todavía a qué mesa corresponden—
-dura minutos, no días. Si se pierde al reiniciar el proceso no pasa nada grave:
-el mesero vuelve a mandar el mensaje y listo. Guardarla en la base durable
-solo añadiría escrituras y basura. Por eso vive en Redis (también levantado
-con docker-compose), con una expiración automática de pocos minutos.
+Las fechas se guardan como milisegundos desde 1970.
 
 ---
 
-## RethinkDB — información durable
+## Información durable
 
 ### `products` — catálogo de productos
 
@@ -39,13 +36,21 @@ Cada entrada es un número de teléfono normalizado que funciona como
 identificador primario. Solo los números en esta tabla pueden tomar órdenes;
 cualquier otro número recibe un rechazo inmediato sin llegar al cerebro de IA.
 
-La normalización del número conserva el signo `+` inicial y solo los dígitos
-("+52 1 555-000" se guarda como "+521555000"). Se registra también la fecha
-de alta.
+La normalización conserva el signo `+` y solo los dígitos. Los celulares de
+México se guardan sin el `1` viejo ("+52 1 81 1234 5678" se guarda como
+"+528112345678"), porque así manda Telegram los números. Se registra también
+la fecha de alta.
+
+### `telegram_users` — quién es quién en Telegram
+
+Telegram no le da al bot el número de teléfono, solo un id de usuario. La
+primera vez, el bot pide compartir el contacto; si el contacto es del mismo
+usuario que lo manda, se guarda aquí la relación id de Telegram → teléfono.
+De ahí en adelante el sistema trabaja con teléfonos, como antes.
 
 ### `orders` — órdenes
 
-Es el corazón del sistema. Cada orden tiene:
+Es el corazón del sistema: la cuenta de una mesa. Cada orden tiene:
 
 - **Identificador** generado automáticamente.
 - **Clave (label)**: texto libre que el mesero elige ("mesa 1", "juan", "orden
@@ -55,15 +60,34 @@ Es el corazón del sistema. Cada orden tiene:
 - **Teléfono del mesero** que la abrió.
 - **Estado**: abierta o cerrada. Una orden cerrada es definitiva — no se
   reabre.
-- **Ítems**: lista donde cada entrada registra un producto con su identificador,
-  su nombre al momento de captura y los modificadores que pidió el comensal
-  ("sin cebolla", "con todo"). Cada unidad es una entrada independiente: si la
-  mesa pide dos tacos de asada, hay dos entradas idénticas, no una con
-  cantidad 2.
 - **Fechas** de creación y de cierre.
 
-Un índice secundario sobre la clave permite encontrar rápido la orden abierta
-de una mesa.
+Un índice único sobre la clave, solo para las órdenes abiertas, hace que la
+base misma impida dos órdenes abiertas con la misma clave.
+
+### `order_items` — lo que se pidió
+
+Cada fila es una unidad: si la mesa pide dos tacos de asada, hay dos filas
+idénticas, no una con cantidad 2. Cada una registra la orden, la comanda en
+la que salió a la cocina, el producto con su identificador, su nombre al
+momento de captura y los modificadores que pidió el comensal ("sin cebolla",
+"con todo").
+
+### `tickets` — comandas
+
+Una comanda es el papelito que ve el cocinero: una card en el tablero. Una
+orden puede tener varias:
+
+- Mientras la comanda está **pendiente**, lo que la mesa pida de más se suma
+  a esa misma comanda.
+- Cuando el cocinero la **despacha** (la X grandota), lo que se pida después
+  sale en una comanda nueva solo con eso.
+- Si al quitar ítems una comanda pendiente se queda vacía, se borra.
+- Deshacer un despacho la regresa a pendiente.
+
+Guarda la orden, la clave (para pintar la card), el estado (pendiente o
+despachada) y las fechas de creación y despacho. Hay un índice por estado,
+que es lo que consulta el tablero.
 
 #### Invariantes del ciclo de vida
 
@@ -78,12 +102,13 @@ de una mesa.
   anteriores no se tocan**.
 - Todo producto capturado en un ítem **debe existir en el catálogo**. Si el
   mesero pide algo que no está, el bot lo avisa y no captura nada.
+- Cerrar la cuenta no despacha comandas: la cocina las cierra por su lado.
 
 ### `turns` — instantáneas de turno
 
 Cada mensaje que pasa por el cerebro de IA genera una instantánea que guarda:
 el identificador del chat, el texto recibido, el rol que lo procesó, el estado
-inicial y final del grafo, y la respuesta enviada.
+inicial y final del grafo (en JSON), y la respuesta enviada.
 
 Estas instantáneas no participan en la conversación: su propósito es poder
 **reproducir y depurar** cualquier turno después del hecho, especialmente
@@ -91,33 +116,51 @@ durante el taller donde los grafos cambian frecuentemente.
 
 ---
 
-## Redis — contexto conversacional efímero
+## Información que dura minutos
 
-### Orden activa por mesero
+### `waiter_context` — contexto del mesero
 
-Mientras el mesero está tomando una orden, el sistema recuerda qué orden tiene
-"en mano" para que los mensajes siguientes sin clave explícita se sumen
-automáticamente a esa misma orden. Este puntero expira en pocos minutos de
-inactividad.
+Una fila por mesero con vencimiento (`expires_at`). Si ya venció, es como si
+no existiera. Cada vez que se escribe, el vencimiento se recorre 5 minutos.
 
-Cada vez que el mesero toca una orden —sumando ítems, quitando algo, o
-cambiando de mesa— el temporizador se reinicia. Cambiar de clave cambia
-también el puntero.
+**Orden activa.** Mientras el mesero está tomando una orden, el sistema
+recuerda qué orden tiene "en mano" para que los mensajes siguientes sin clave
+explícita se sumen automáticamente a esa misma orden. Cada vez que el mesero
+toca una orden —sumando ítems, quitando algo, o cambiando de mesa— el
+temporizador se reinicia. Cambiar de clave cambia también el puntero.
 
-### Ítems pendientes de clave
+**Ítems pendientes de clave.** Si el mesero manda ítems pero no dice a qué
+mesa u orden corresponden, y tampoco hay una orden activa, el sistema los
+guarda en JSON y pregunta: "¿Para qué mesa u orden es?" Cuando llega la clave
+en el siguiente mensaje, se crea la orden con los ítems guardados. Si el
+mesero nunca manda la clave, vencen solos.
 
-Si el mesero manda ítems pero no dice a qué mesa u orden corresponden, y
-tampoco hay una orden activa, el sistema los guarda temporalmente y pregunta:
-"¿Para qué mesa u orden es?" Cuando llega la clave en el siguiente mensaje,
-se crea la orden con los ítems guardados.
+### `telegram_updates` — updates ya procesados
 
-Estos ítems pendientes tienen la misma expiración que el puntero de orden
-activa: si el mesero nunca manda la clave, desaparecen solos.
+El `update_id` de cada mensaje de Telegram. Si Telegram reintenta el mismo
+update, ya está aquí y no se procesa dos veces. Se borran solos al día.
+
+### `login_attempts` — intentos del código del día
+
+Fallos por IP al meter el código del tablero. Al quinto, la IP queda
+bloqueada 15 minutos.
+
+---
+
+## Respaldo
+
+```bash
+npx wrangler d1 export taqueria --remote --output respaldo.sql
+```
+
+Es SQL plano: se carga en cualquier SQLite o se adapta a Postgres.
 
 ---
 
 ## Referencias
 
+- Arquitectura y límites del plan gratuito: [ARQUITECTURA.md](ARQUITECTURA.md)
 - Flujo del mesero: [features/mesero.md](features/mesero.md)
+- Tablero del cocinero: [features/cocinero.md](features/cocinero.md)
 - Administración de catálogo y meseros: [features/admin.md](features/admin.md)
 - Topología del cerebro de IA: [topologia_ai.md](topologia_ai.md)

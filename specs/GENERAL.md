@@ -61,9 +61,9 @@ Del lado del cocinero ([features/cocinero.md](features/cocinero.md)):
 - **Reportes de la dueña** ([features/admin.md](features/admin.md)): los
   reportes y el corte de caja siguen pendientes de especificar — no se diseñan
   sobre data que todavía no existe.
-- **Arquitectura** ([ARQUITECTURA.md](../specs/ARQUITECTURA.md)): harina de
-  otro costal; este documento describe qué hace el sistema, no cómo se
-  construye.
+- **Arquitectura**: harina de otro costal; este documento describe qué hace
+  el sistema, no cómo se construye. El cómo está en
+  [ARQUITECTURA.md](ARQUITECTURA.md).
 
 ## Principios de este documento
 

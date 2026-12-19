@@ -33,6 +33,7 @@ export const MeseroState = Annotation.Root({
   extractedOrder: Annotation<{ label: string | null; items: ExtractedItem[] } | null>,
   extractedRemoval: Annotation<{ label: string | null; product_id: string | null; requested: string; quantity: number } | null>,
   extractedBill: Annotation<{ label: string | null } | null>,
+  extractedPaid: Annotation<{ label: string | null } | null>,
   reply: Annotation<string | null>,
   // Comandas que cambiaron en este turno; el Worker se las avisa a la cocina.
   kitchen: Annotation<KitchenChange[]>({ reducer: (a, b) => a.concat(b), default: () => [] }),
@@ -110,12 +111,13 @@ const CLASSIFY_SYSTEM = `Eres el asistente de un taquero. Clasifica el mensaje d
 - "order": quiere capturar platillos, indicar la mesa de una orden, o continuar una orden en curso
 - "remove_item": quiere quitar o eliminar un platillo de una comanda
 - "bill": pide la cuenta de una mesa u orden
+- "paid": avisa que una mesa u orden ya pagó
 - "other": cualquier otro mensaje (saludo, pregunta general, etc.)
 
 Responde solo con la categoría exacta.`;
 
 export const ClassifySchema = z.object({
-  intent: z.enum(["order", "remove_item", "bill", "other"]),
+  intent: z.enum(["order", "remove_item", "bill", "paid", "other"]),
 });
 
 async function classify(state: State, config: Config) {
@@ -283,7 +285,7 @@ async function extractBill(state: State, config: Config) {
 }
 
 async function actBill(state: State, config: Config): Promise<Partial<State>> {
-  const { db } = deps(config);
+  const { db, billClosesOrder } = deps(config);
   const phone = state.chatId;
   const label = state.extractedBill!.label;
 
@@ -296,19 +298,51 @@ async function actBill(state: State, config: Config): Promise<Partial<State>> {
     return { reply: `La orden '${order.label}' no tiene platillos capturados. No se cerró.` };
   }
 
-  const lines = billLines(order);
+  const bill = `Cuenta de la orden '${order.label}':\n${billLines(order).join("\n")}\nTotal: ${order.items.length} platillo(s).`;
+
+  // Con BILL_CLOSES_ORDER apagado (default), la orden sigue abierta hasta que digan "ya pagó".
+  if (!billClosesOrder) return { reply: bill };
+
   await closeOrder(db, order.id);
   if ((await getActiveOrder(db, phone)) === order.id) await clearActiveOrder(db, phone);
+  return { reply: bill };
+}
 
-  return {
-    reply: `Cuenta de la orden '${order.label}':\n${lines.join("\n")}\nTotal: ${order.items.length} platillo(s).`,
-  };
+// ─── Ya pagó ─────────────────────────────────────────────────────────────────
+
+const EXTRACT_PAID_SYSTEM = `Eres un asistente para un taquero. Identifica la clave de la mesa u orden que el mesero avisa que ya pagó.
+Normaliza a minúsculas con dígitos (ej: "la Mesa Uno" → "mesa 1").
+Si no se menciona ninguna clave específica, devuelve null.`;
+
+async function extractPaid(state: State, config: Config) {
+  const { model } = deps(config);
+  const result = await ask<z.infer<typeof BillSchema>>(
+    model, "mesero_paid", BillSchema, EXTRACT_PAID_SYSTEM, `Mensaje: ${state.message}`,
+  );
+  return { extractedPaid: { label: orNull(result.label) } };
+}
+
+/** Cierra la orden: la mesa queda lista para reciclarse. */
+async function actPaid(state: State, config: Config): Promise<Partial<State>> {
+  const { db } = deps(config);
+  const phone = state.chatId;
+  const label = state.extractedPaid!.label;
+
+  const order = await resolveOrder(db, phone, label);
+  if (!order) {
+    const labelMsg = label ? `'${normalizeLabel(label)}'` : "activa";
+    return { reply: `No hay ninguna orden abierta ${labelMsg}.` };
+  }
+
+  await closeOrder(db, order.id);
+  if ((await getActiveOrder(db, phone)) === order.id) await clearActiveOrder(db, phone);
+  return { reply: `Listo, la orden '${order.label}' quedó pagada y cerrada.` };
 }
 
 // ─── Otro ────────────────────────────────────────────────────────────────────
 
 async function actOther() {
-  return { reply: "No entendí tu mensaje. Puedes decirme qué pedir, qué quitar o pedir la cuenta de una orden." };
+  return { reply: "No entendí tu mensaje. Puedes decirme qué pedir, qué quitar, pedir la cuenta o avisar que una mesa ya pagó." };
 }
 
 // ─── Grafo ───────────────────────────────────────────────────────────────────
@@ -317,6 +351,7 @@ function routeIntent(state: State): string {
   if (state.intent === "order") return "extract_order";
   if (state.intent === "remove_item") return "extract_removal";
   if (state.intent === "bill") return "extract_bill";
+  if (state.intent === "paid") return "extract_paid";
   return "act_other";
 }
 
@@ -329,14 +364,24 @@ export const meseroGraph = new StateGraph(MeseroState)
   .addNode("act_removal", safeAct(actRemoval))
   .addNode("extract_bill", extractBill)
   .addNode("act_bill", safeAct(actBill))
+  .addNode("extract_paid", extractPaid)
+  .addNode("act_paid", safeAct(actPaid))
   .addNode("act_other", actOther)
   .addEdge(START, "classify")
-  .addConditionalEdges("classify", routeIntent, ["extract_order", "extract_removal", "extract_bill", "act_other"])
+  .addConditionalEdges("classify", routeIntent, [
+    "extract_order",
+    "extract_removal",
+    "extract_bill",
+    "extract_paid",
+    "act_other",
+  ])
   .addEdge("extract_order", "act_order")
   .addEdge("extract_removal", "act_removal")
   .addEdge("extract_bill", "act_bill")
+  .addEdge("extract_paid", "act_paid")
   .addEdge("act_order", END)
   .addEdge("act_removal", END)
   .addEdge("act_bill", END)
+  .addEdge("act_paid", END)
   .addEdge("act_other", END)
   .compile();

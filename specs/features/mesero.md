@@ -76,7 +76,12 @@ Feature: Cerrar la cuenta de una mesa
     Given la mesa uno ya tiene pedidos capturados
     When el mesero escribe "cuenta de la mesa uno"
     Then recibe el desglose completo del pedido con el total sumado
+         (y la mesa sigue abierta hasta que avise que ya pagó)
 ```
+
+> Configurable: con `BILL_CLOSES_ORDER = "true"` pedir la cuenta también
+> cierra la orden y ya no hace falta avisar el pago. Por default está en
+> `"false"`.
 
 ## Cuenta de una mesa sin pedidos
 

@@ -55,11 +55,15 @@ texto del mesero.
 
 ## Intenciones del mesero
 
-El clasificador reconoce cuatro intenciones:
+El clasificador reconoce cinco intenciones:
 
 - **Ordenar** — el mesero está añadiendo ítems a una orden (nueva o existente).
 - **Quitar** — el mesero quiere eliminar algo de una orden abierta.
-- **Cuenta** — el mesero pide el desglose y cierre de una orden.
+- **Cuenta** — el mesero pide el desglose de una orden. Por default la orden
+  sigue abierta; si el setting `BILL_CLOSES_ORDER` está en `"true"`, pedir la
+  cuenta también la cierra.
+- **Pagó** — el mesero avisa que la mesa ya pagó. Cierra la orden y la mesa
+  queda lista para reciclarse.
 - **Otro** — cualquier mensaje que no encaje. La cajita de acción responde con
   una plantilla pidiendo aclaración, sin llamar a un extractor.
 

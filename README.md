@@ -35,9 +35,8 @@ Todo corre en Cloudflare, en el plan gratuito y sin tarjeta:
   del día que el bot da con `/codigo`.
 - **Base**: SQLite (D1).
 
-Pendiente: dictar por voz, precios y total en pesos, registrar el pago aparte
-de la cuenta, y el corte de caja de la dueña (no se diseña sobre data que
-todavía no existe).
+Pendiente: dictar por voz, precios y total en pesos, y el corte de caja de la
+dueña (no se diseña sobre data que todavía no existe).
 
 ## Specs
 
@@ -82,6 +81,7 @@ npm run chat -- +528100000000 "da de alta al mesero +528111111111"
 npm run chat -- +528111111111
 > mesa 1, 2 de asada sin cebolla
 > la cuenta de la mesa 1
+> ya pagó la mesa 1
 ```
 
 El tablero está en http://localhost:8787. El código del día lo da el bot con
@@ -141,6 +141,7 @@ npx wrangler d1 export taqueria --remote --output respaldo.sql
 |---|---|---|
 | `ADMIN_PHONE` | `wrangler.toml` | Número de la dueña (`+5281…`) |
 | `BRAIN_MODEL` | `wrangler.toml` | Modelo de DeepSeek, por defecto `deepseek-chat` |
+| `BILL_CLOSES_ORDER` | `wrangler.toml` | `"true"` hace que pedir la cuenta cierre la orden; por defecto `"false"` y se cierra con "ya pagó la mesa X" |
 | `DEEPSEEK_API_KEY` | secreto | API key de DeepSeek |
 | `TELEGRAM_WEBHOOK_SECRET` | secreto | Lo que Telegram manda en el header secreto del webhook |
 | `CODE_SECRET` | secreto | Semilla del código del día del tablero |

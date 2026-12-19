@@ -149,8 +149,7 @@ describe("mesero", () => {
     expect(reply).toBe("No hay ninguna orden abierta 'mesa 4'.");
   });
 
-  it("la cuenta trae el desglose y cierra la orden", async () => {
-    const ids = await seed();
+  async function orderMesa1(ids: Record<string, string>) {
     await handleMessage(env, WAITER, "mesa 1 dos asada sin cebolla y un refresco", fakeModel({
       mesero_classify: { intent: "order" },
       mesero_order: {
@@ -161,15 +160,68 @@ describe("mesero", () => {
         ],
       },
     }));
-    const { reply } = await handleMessage(env, WAITER, "cuenta de la mesa uno", fakeModel({
-      mesero_classify: { intent: "bill" },
-      mesero_bill: { label: "mesa 1" },
-    }));
-    expect(reply).toBe(
-      "Cuenta de la orden 'mesa 1':\n- 2 × taco de asada (sin cebolla)\n- 1 × refresco\nTotal: 3 platillo(s).",
-    );
+  }
+
+  const BILL = "Cuenta de la orden 'mesa 1':\n- 2 × taco de asada (sin cebolla)\n- 1 × refresco\nTotal: 3 platillo(s).";
+  const askBill = () => fakeModel({ mesero_classify: { intent: "bill" }, mesero_bill: { label: "mesa 1" } });
+  const paid = (label: string | null) => fakeModel({ mesero_classify: { intent: "paid" }, mesero_paid: { label } });
+
+  it("por default la cuenta trae el desglose y la mesa sigue abierta", async () => {
+    const ids = await seed();
+    await orderMesa1(ids);
+    const { reply } = await handleMessage(env, WAITER, "cuenta de la mesa uno", askBill());
+    expect(reply).toBe(BILL);
+    expect(await findOpenOrder(env.DB, "mesa 1")).not.toBeNull();
+    expect(await getActiveOrder(env.DB, WAITER)).not.toBeNull();
+  });
+
+  it("con BILL_CLOSES_ORDER=true pedir la cuenta también cierra la orden", async () => {
+    const ids = await seed();
+    await orderMesa1(ids);
+    const closing = { ...env, BILL_CLOSES_ORDER: "true" };
+    const { reply } = await handleMessage(closing, WAITER, "cuenta de la mesa uno", askBill());
+    expect(reply).toBe(BILL);
     expect(await findOpenOrder(env.DB, "mesa 1")).toBeNull();
     expect(await getActiveOrder(env.DB, WAITER)).toBeNull();
+  });
+
+  it("ya pagó la mesa uno cierra la orden y libera la mesa", async () => {
+    const ids = await seed();
+    await orderMesa1(ids);
+    await handleMessage(env, WAITER, "cuenta de la mesa uno", askBill());
+    const model = paid("Mesa 1");
+    const { reply } = await handleMessage(env, WAITER, "ya pagó la mesa uno", model);
+    expect(model.calls).toEqual(["mesero_classify", "mesero_paid"]);
+    expect(reply).toBe("Listo, la orden 'mesa 1' quedó pagada y cerrada.");
+    expect(await findOpenOrder(env.DB, "mesa 1")).toBeNull();
+    expect(await getActiveOrder(env.DB, WAITER)).toBeNull();
+  });
+
+  it("ya pagó sin decir mesa cierra la orden en mano", async () => {
+    const ids = await seed();
+    await orderMesa1(ids);
+    const { reply } = await handleMessage(env, WAITER, "ya pagaron", paid(null));
+    expect(reply).toBe("Listo, la orden 'mesa 1' quedó pagada y cerrada.");
+  });
+
+  it("ya pagó de una mesa sin orden abierta avisa", async () => {
+    await seed();
+    const { reply } = await handleMessage(env, WAITER, "ya pagó la mesa 7", paid("mesa 7"));
+    expect(reply).toBe("No hay ninguna orden abierta 'mesa 7'.");
+  });
+
+  it("después de pagar, la misma mesa abre una orden nueva sin mezclar", async () => {
+    const ids = await seed();
+    await orderMesa1(ids);
+    const first = (await findOpenOrder(env.DB, "mesa 1"))!;
+    await handleMessage(env, WAITER, "ya pagó la mesa uno", paid("mesa 1"));
+    await handleMessage(env, WAITER, "mesa 1 un burrito", fakeModel({
+      mesero_classify: { intent: "order" },
+      mesero_order: { label: "mesa 1", items: [{ product_id: ids["burrito"], requested: "burrito", details: null, quantity: 1 }] },
+    }));
+    const second = (await findOpenOrder(env.DB, "mesa 1"))!;
+    expect(second.id).not.toBe(first.id);
+    expect(second.items.map((i) => i.product_name)).toEqual(["burrito"]);
   });
 
   it("la cuenta de una mesa sin pedidos no regresa un total en cero", async () => {

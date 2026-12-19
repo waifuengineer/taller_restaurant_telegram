@@ -26,6 +26,8 @@ new_sqlite_classes = ["Cocina"]
 [vars]
 ADMIN_PHONE = "+520000000000"
 BRAIN_MODEL = "deepseek-chat"
+# "true" = pedir la cuenta también cierra la orden. Por defecto no: se cierra con "ya pagó la mesa X".
+BILL_CLOSES_ORDER = "false"
 
 # Secretos (wrangler secret put …; en local van en .dev.vars):
 #   DEEPSEEK_API_KEY, TELEGRAM_WEBHOOK_SECRET, CODE_SECRET

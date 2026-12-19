@@ -5,6 +5,8 @@ export interface Env {
   COCINA: DurableObjectNamespace<Cocina>;
   ADMIN_PHONE: string;
   BRAIN_MODEL?: string;
+  // "true": pedir la cuenta también cierra la orden. Por defecto no: se cierra con "ya pagó".
+  BILL_CLOSES_ORDER?: string;
   DEEPSEEK_API_KEY: string;
   TELEGRAM_WEBHOOK_SECRET: string;
   CODE_SECRET: string;

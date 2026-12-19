@@ -94,9 +94,12 @@ que es lo que consulta el tablero.
 - En todo momento hay **a lo sumo una orden abierta por clave**. No pueden
   existir dos órdenes abiertas con la misma clave al mismo tiempo.
 - Una orden **nace con clave y al menos un ítem**. No se abre una orden vacía.
-- El cierre ocurre cuando el mesero pide la cuenta y la orden tiene ítems.
-  Cerrar es **irreversible**: el estado pasa de abierta a cerrada y no vuelve
-  atrás. Sobre una orden vacía no se genera cuenta ni se cierra.
+- El cierre ocurre cuando el mesero avisa que la mesa **ya pagó**. Pedir la
+  cuenta solo manda el desglose, salvo que el setting `BILL_CLOSES_ORDER`
+  esté en `"true"`: entonces pedir la cuenta también cierra (ver
+  [ARQUITECTURA.md](ARQUITECTURA.md)). Cerrar es **irreversible**: el estado
+  pasa de abierta a cerrada y no vuelve atrás. Sobre una orden vacía no se
+  genera cuenta.
 - Una vez cerrada, su clave queda libre. Si llegan comensales nuevos a la
   misma mesa y ordenan, se crea una orden nueva con esa clave — **las órdenes
   anteriores no se tocan**.

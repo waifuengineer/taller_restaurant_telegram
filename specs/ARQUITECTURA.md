@@ -193,6 +193,7 @@ Variables en `wrangler.toml`:
 |---|---|
 | `ADMIN_PHONE` | Número de la dueña, como lo manda Telegram (`+5281…`). |
 | `BRAIN_MODEL` | Modelo de DeepSeek; por defecto `deepseek-chat`. |
+| `BILL_CLOSES_ORDER` | `"false"` (default): pedir la cuenta solo manda el desglose y la orden se cierra cuando el mesero avisa "ya pagó la mesa X". `"true"`: pedir la cuenta también cierra la orden, como antes. |
 
 Secretos (`wrangler secret put NOMBRE`; en local van en `.dev.vars`):
 

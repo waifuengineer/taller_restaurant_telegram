@@ -1,33 +1,8 @@
 // Corte de caja: lo cobrado en una jornada, contado en la hora de Monterrey.
-import { localDate } from "../access";
+import { businessDayRange, longDate } from "../time";
 import { formatPrice } from "./catalog";
 
-// Monterrey es UTC-6 todo el año (sin horario de verano).
-const UTC_OFFSET_HOURS = -6;
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/**
- * La jornada a la que pertenece un momento. Si la jornada empieza a las 6 AM,
- * las 2 AM del 19 todavía son la jornada del 18 (el local cerró tarde).
- */
-export function businessDate(startHour: number, now = Date.now()): string {
-  return localDate(new Date(now - startHour * 60 * 60 * 1000));
-}
-
-/** Inicio y fin (ms) de la jornada `date`, de startHour a startHour del día siguiente. */
-export function businessDayRange(date: string, startHour: number): [number, number] {
-  const [y, m, d] = date.split("-").map(Number);
-  const start = Date.UTC(y, m - 1, d, startHour - UTC_OFFSET_HOURS);
-  return [start, start + DAY_MS];
-}
-
-/** "2026-12-18" -> "18 de diciembre". */
-export function longDate(date: string): string {
-  const [y, m, d] = date.split("-").map(Number);
-  return new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "long", timeZone: "UTC" }).format(
-    Date.UTC(y, m - 1, d),
-  );
-}
+export { businessDate, businessDayRange, longDate } from "../time";
 
 type ItemRow = { product_name: string; unit_price_cents: number | null };
 type ProductSales = { name: string; count: number; cents: number; unpriced: number };

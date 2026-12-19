@@ -53,15 +53,32 @@ async function transcribeGemini(apiKey: string, model: string, audio: ArrayBuffe
     }),
   });
   if (!res.ok) throw new Error(`Gemini transcripción ${res.status}: ${await res.text()}`);
-  const body = (await res.json()) as {
-    steps?: { type?: string; content?: { type?: string; text?: string }[] }[];
-  };
-  const texts = (body.steps ?? [])
+  return geminiText(await res.json());
+}
+
+type GeminiContent = { type?: string; text?: string };
+type GeminiInteraction = {
+  output_text?: string;
+  steps?: { type?: string; content?: GeminiContent[] }[];
+  outputs?: GeminiContent[];
+};
+
+/**
+ * El texto de la respuesta de la Interactions API. La referencia documenta
+ * steps[].content[] con type "model_output"; por si acaso también se leen
+ * output_text y outputs[], que aparecen en otras versiones de la API.
+ */
+export function geminiText(body: GeminiInteraction): string {
+  if (body.output_text) return body.output_text.trim();
+  const fromSteps = (body.steps ?? [])
     .filter((step) => step.type === "model_output")
-    .flatMap((step) => step.content ?? [])
-    .filter((c) => c.type === "text" && c.text)
-    .map((c) => c.text);
-  return texts.join(" ").trim();
+    .flatMap((step) => step.content ?? []);
+  const parts = [...fromSteps, ...(body.outputs ?? [])];
+  return parts
+    .filter((c) => (c.type === undefined || c.type === "text") && c.text)
+    .map((c) => c.text)
+    .join(" ")
+    .trim();
 }
 
 /** Baja un archivo de Telegram (getFile y luego la descarga). Necesita el token del bot. */

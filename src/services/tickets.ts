@@ -11,31 +11,36 @@ export type Ticket = {
   items: OrderItem[];
 };
 
-async function withItems(db: D1Database, tickets: Omit<Ticket, "items">[]): Promise<Ticket[]> {
-  if (tickets.length === 0) return [];
-  const ids = tickets.map((t) => t.id);
-  const { results } = await db
-    .prepare(
-      `SELECT ticket_id, product_id, product_name, details FROM order_items
-       WHERE ticket_id IN (${ids.map(() => "?").join(",")}) ORDER BY id`,
-    )
-    .bind(...ids)
-    .all<OrderItem & { ticket_id: number }>();
-  return tickets.map((t) => ({ ...t, items: results.filter((r) => r.ticket_id === t.id) }));
+type ItemRow = OrderItem & { ticket_id: number };
+
+function attach(tickets: Omit<Ticket, "items">[], items: ItemRow[]): Ticket[] {
+  return tickets.map((t) => ({ ...t, items: items.filter((r) => r.ticket_id === t.id) }));
 }
 
 export async function getTicket(db: D1Database, id: number): Promise<Ticket | null> {
   const row = await db.prepare("SELECT * FROM tickets WHERE id = ?").bind(id).first<Omit<Ticket, "items">>();
   if (!row) return null;
-  return (await withItems(db, [row]))[0];
+  const { results } = await db
+    .prepare("SELECT ticket_id, product_id, product_name, details FROM order_items WHERE ticket_id = ? ORDER BY id")
+    .bind(id)
+    .all<ItemRow>();
+  return attach([row], results)[0];
 }
 
-/** Las comandas pendientes, en orden de llegada. */
+/** Las comandas pendientes, en orden de llegada. Dos consultas, sin importar cuántas sean. */
 export async function listPendingTickets(db: D1Database): Promise<Ticket[]> {
-  const { results } = await db
+  const { results: tickets } = await db
     .prepare("SELECT * FROM tickets WHERE status = 'pending' ORDER BY id")
     .all<Omit<Ticket, "items">>();
-  return withItems(db, results);
+  if (tickets.length === 0) return [];
+  const { results: items } = await db
+    .prepare(
+      `SELECT order_items.ticket_id, order_items.product_id, order_items.product_name, order_items.details
+       FROM order_items JOIN tickets ON tickets.id = order_items.ticket_id
+       WHERE tickets.status = 'pending' ORDER BY order_items.id`,
+    )
+    .all<ItemRow>();
+  return attach(tickets, items);
 }
 
 export async function dispatchTicket(db: D1Database, id: number): Promise<boolean> {

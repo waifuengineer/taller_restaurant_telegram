@@ -24,6 +24,9 @@ import {
 } from "../services/orders";
 import { ask, deps, orNull } from "./shared";
 
+// Más de esto de un solo platillo en un mensaje se pregunta antes de capturarlo.
+export const MAX_QUANTITY = 30;
+
 type ExtractedItem = { product_id: string | null; requested: string; details: string | null; quantity: number };
 
 export const MeseroState = Annotation.Root({
@@ -186,12 +189,24 @@ async function actOrder(state: State, config: Config): Promise<Partial<State>> {
     return { reply: `No encontré en el catálogo: ${names}. Usa el nombre exacto del producto.` };
   }
 
-  // Clave y platillos.
+  // Una cantidad enorme suele ser un error de dictado ("mil" en vez de "un"): se pregunta antes.
+  const tooMany = resolved.find(([item]) => item.quantity > MAX_QUANTITY);
+  if (tooMany) {
+    const [item, product] = tooMany;
+    return {
+      reply: `¿Seguro que son ${item.quantity} de ${product.name}? Es mucho de una vez; mándalo en partes de hasta ${MAX_QUANTITY}.`,
+    };
+  }
+
+  // Clave y platillos. Si había platillos esperando su mesa, se van con estos.
   if (label && resolved.length > 0) {
     const norm = normalizeLabel(label);
-    const newItems = expandItems(resolved);
+    const pending = (await getPendingItems(db, phone)) ?? [];
+    const newItems = [...pending, ...expandItems(resolved)];
     const kitchen = await openOrAppend(db, phone, norm, newItems);
-    return { reply: `Listo, agregué ${newItems.length} platillo(s) a la orden '${norm}'.`, kitchen };
+    if (pending.length > 0) await clearPendingItems(db, phone);
+    const extra = pending.length > 0 ? ` (incluye ${pending.length} que tenías anotado(s))` : "";
+    return { reply: `Listo, agregué ${newItems.length} platillo(s) a la orden '${norm}'${extra}.`, kitchen };
   }
 
   // Platillos sin clave: van a la orden en mano o se guardan esperando la mesa.
@@ -204,7 +219,9 @@ async function actOrder(state: State, config: Config): Promise<Partial<State>> {
       await setActiveOrder(db, phone, active.id);
       return { reply: `Listo, agregué ${newItems.length} platillo(s) a la orden '${active.label}'.`, kitchen: changes };
     }
-    await setPendingItems(db, phone, newItems);
+    // Se suman a lo que ya esperaba su mesa, no lo reemplazan.
+    const pending = (await getPendingItems(db, phone)) ?? [];
+    await setPendingItems(db, phone, [...pending, ...newItems]);
     return { reply: "Anotado. ¿Para qué mesa u orden es?" };
   }
 

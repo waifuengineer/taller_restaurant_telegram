@@ -1,12 +1,13 @@
 // Rutas del Worker. Lo que no está aquí (la página, el CSS, htmx) lo sirve Static Assets.
 import { boardShell, loginForm } from "./board";
-import { checkCode, clearFailures, dailyCode, hasSession, isBlocked, registerFailure, sessionCookie } from "./access";
+import { checkCode, clearFailures, dailyCode, hasSession, registerAttempt, sessionCookie } from "./access";
 import { handleMessage } from "./brain";
 import { cocinaStub } from "./cocina";
 import type { Env } from "./env";
 import { notifyDispatched, notifyFullBoard, notifyKitchen } from "./kitchen";
 import { dispatchTicket, getTicket, undoDispatch } from "./services/tickets";
 import { handleTelegram, type TelegramDeps } from "./telegram";
+import { businessDate, startHourOf } from "./time";
 
 // Las pruebas pasan un modelo y una transcripción simulados; en producción salen de TEXT_MODEL y STT_MODEL.
 export type Deps = TelegramDeps;
@@ -25,40 +26,41 @@ export async function handleRequest(request: Request, env: Env, deps: Deps = {})
   const url = new URL(request.url);
   const { pathname } = url;
   const method = request.method;
+  const startHour = startHourOf(env);
 
   if (method === "POST" && pathname === "/telegram") {
     return handleTelegram(request, env, deps);
   }
 
   if (method === "GET" && pathname === "/sesion") {
-    return html((await hasSession(request, env.CODE_SECRET)) ? boardShell() : loginForm());
+    return html((await hasSession(request, env.CODE_SECRET, startHour)) ? boardShell() : loginForm());
   }
 
   if (method === "POST" && pathname === "/entrar") {
     const ip = clientIp(request);
-    if (await isBlocked(env.DB, ip)) {
+    // El intento se cuenta antes de revisar el código, para que no se pueda saltar el tope.
+    if ((await registerAttempt(env.DB, ip)).blocked) {
       return html(loginForm("Demasiados intentos. Espera 15 minutos."));
     }
     const form = await request.formData();
-    if (!(await checkCode(env.CODE_SECRET, String(form.get("codigo") ?? "")))) {
-      await registerFailure(env.DB, ip);
+    if (!(await checkCode(env.CODE_SECRET, String(form.get("codigo") ?? ""), startHour))) {
       return html(loginForm("Código incorrecto."));
     }
     await clearFailures(env.DB, ip);
-    return html(boardShell(), { headers: { "Set-Cookie": await sessionCookie(env.CODE_SECRET) } });
+    return html(boardShell(), { headers: { "Set-Cookie": await sessionCookie(env.CODE_SECRET, startHour) } });
   }
 
   if (method === "GET" && pathname === "/ws") {
     if (request.headers.get("Upgrade") !== "websocket") return new Response("Se esperaba un WebSocket", { status: 426 });
     const origin = request.headers.get("Origin");
     if (origin && origin !== url.origin) return new Response("Origen no permitido", { status: 403 });
-    if (!(await hasSession(request, env.CODE_SECRET))) return new Response("Sin sesión", { status: 401 });
+    if (!(await hasSession(request, env.CODE_SECRET, startHour))) return new Response("Sin sesión", { status: 401 });
     return cocinaStub(env).fetch(request);
   }
 
   const ticketRoute = pathname.match(/^\/comandas\/(\d+)\/(despachar|deshacer)$/);
   if (method === "POST" && ticketRoute) {
-    if (!(await hasSession(request, env.CODE_SECRET))) return new Response("Sin sesión", { status: 401 });
+    if (!(await hasSession(request, env.CODE_SECRET, startHour))) return new Response("Sin sesión", { status: 401 });
     const id = Number(ticketRoute[1]);
     if (ticketRoute[2] === "despachar") {
       if (await dispatchTicket(env.DB, id)) await notifyDispatched(env, (await getTicket(env.DB, id))!);
@@ -71,7 +73,7 @@ export async function handleRequest(request: Request, env: Env, deps: Deps = {})
   // Solo para desarrollo: hablar con el cerebro sin Telegram (npm run chat).
   if (method === "POST" && pathname === "/dev/chat" && env.DEV_CHAT === "1") {
     const { phone, text } = (await request.json()) as { phone: string; text: string };
-    if (text.trim() === "/codigo") return Response.json({ reply: await dailyCode(env.CODE_SECRET) });
+    if (text.trim() === "/codigo") return Response.json({ reply: await dailyCode(env.CODE_SECRET, businessDate(startHour)) });
     const { reply, kitchen } = await handleMessage(env, phone, text, deps.model);
     await notifyKitchen(env, kitchen);
     return Response.json({ reply });

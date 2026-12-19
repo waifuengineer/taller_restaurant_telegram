@@ -11,5 +11,43 @@
 <body>
   <!-- Pide /sesion: si hay cookie del día llega el tablero, si no el formulario del código. -->
   <div id="app" hx-get="/sesion" hx-trigger="load">Cargando…</div>
+
+  <script>
+    // Si la sesión se acabó (la X contesta 401), se vuelve a pedir /sesion: sale el formulario.
+    document.body.addEventListener("htmx:responseError", (e) => {
+      if (e.detail.xhr.status === 401) htmx.ajax("GET", "/sesion", "#app");
+    });
+
+    // Latido: cada 20 s se manda "ping" y el servidor contesta "pong". Si en 45 s no llega
+    // nada (wifi caído a medias, tablet dormida), se recarga el tablero: reconecta y pide todo.
+    let socket = null;
+    let lastSeen = Date.now();
+    const banner = (offline) => {
+      const el = document.getElementById("sin-conexion");
+      if (el) el.hidden = !offline;
+    };
+    document.body.addEventListener("htmx:wsOpen", (e) => {
+      socket = e.detail.socketWrapper;
+      lastSeen = Date.now();
+      banner(false);
+    });
+    document.body.addEventListener("htmx:wsBeforeMessage", (e) => {
+      lastSeen = Date.now();
+      if (e.detail.message === "pong") e.preventDefault();
+    });
+    document.body.addEventListener("htmx:wsClose", () => banner(true));
+    setInterval(() => {
+      if (!document.querySelector("[ws-connect]")) return; // está en el formulario del código
+      if (Date.now() - lastSeen > 45000) {
+        socket = null;
+        lastSeen = Date.now();
+        htmx.ajax("GET", "/sesion", "#app");
+        return;
+      }
+      try {
+        socket?.sendImmediately("ping");
+      } catch {}
+    }, 20000);
+  </script>
 </body>
 </html>

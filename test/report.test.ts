@@ -33,8 +33,8 @@ async function corte(date: string | null, message = "corte de hoy") {
   const model = fakeModel({
     admin_classify: { intent: "report" },
     admin_report: (human: string) => {
-      // El extractor recibe la fecha de hoy para calcular "ayer".
-      expect(human).toMatch(/Hoy es \d{4}-\d{2}-\d{2}/);
+      // El extractor recibe el día de la semana y la fecha de hoy para calcular "ayer" o "el viernes".
+      expect(human).toMatch(/Hoy es [a-záéíóúñ]+ \d{4}-\d{2}-\d{2}\./);
       return { date };
     },
   });

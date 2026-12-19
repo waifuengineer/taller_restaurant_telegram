@@ -44,14 +44,18 @@ export async function findOpenOrder(db: D1Database, label: string): Promise<Orde
 }
 
 function insertItems(db: D1Database, orderId: string, items: OrderItem[], now: number): D1PreparedStatement[] {
-  // Cada ítem va a la comanda pendiente más reciente de la orden.
+  // Cada ítem va a la comanda pendiente más reciente de la orden, y solo si la orden sigue
+  // abierta. Si otra petición la cerró o despachó la comanda en medio, MAX(id) sale NULL,
+  // la restricción NOT NULL truena y el batch completo se deshace.
   return items.map((item) =>
     db
       .prepare(
         `INSERT INTO order_items (order_id, ticket_id, product_id, product_name, details, unit_price_cents, created_at)
-         SELECT ?, MAX(id), ?, ?, ?, ?, ? FROM tickets WHERE order_id = ? AND status = 'pending'`,
+         SELECT ?, MAX(id), ?, ?, ?, ?, ? FROM tickets
+         WHERE order_id = ? AND status = 'pending'
+           AND EXISTS (SELECT 1 FROM orders WHERE id = ? AND status = 'open')`,
       )
-      .bind(orderId, item.product_id, item.product_name, item.details, item.unit_price_cents ?? null, now, orderId),
+      .bind(orderId, item.product_id, item.product_name, item.details, item.unit_price_cents ?? null, now, orderId, orderId),
   );
 }
 

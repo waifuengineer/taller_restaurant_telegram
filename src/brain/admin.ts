@@ -12,6 +12,7 @@ import {
   toCents,
 } from "../services/catalog";
 import { buildReport, businessDate, reportText } from "../services/report";
+import { weekday } from "../time";
 import { ask, deps, orNull } from "./shared";
 
 export const AdminState = Annotation.Root({
@@ -188,7 +189,7 @@ async function extractReport(state: State, config: Config) {
   const { model, businessDayStartHour } = deps(config);
   const today = businessDate(businessDayStartHour);
   const result = await ask<z.infer<typeof ReportSchema>>(
-    model, "admin_report", ReportSchema, EXTRACT_REPORT_SYSTEM, `Hoy es ${today}.\n\nMensaje: ${state.message}`,
+    model, "admin_report", ReportSchema, EXTRACT_REPORT_SYSTEM, `Hoy es ${weekday(today)} ${today}.\n\nMensaje: ${state.message}`,
   );
   return { extractedReport: { date: orNull(result.date) } };
 }

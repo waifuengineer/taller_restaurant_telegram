@@ -55,6 +55,7 @@ export function undoBar(ticket: Ticket | null): string {
 /** Lo que ve la tablet ya con sesión: el tablero vacío que se llena por el WebSocket. */
 export function boardShell(): string {
   return `<main hx-ext="ws" ws-connect="/ws">
+  <div id="sin-conexion" hidden>Sin conexión… reconectando</div>
   <div id="deshacer"></div>
   <div id="tablero"></div>
 </main>`;

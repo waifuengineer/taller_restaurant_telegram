@@ -3,6 +3,7 @@ import { isWaiter, normalizePhone } from "../services/catalog";
 import { saveTurn } from "../services/turns";
 import { adminGraph } from "./admin";
 import { meseroGraph } from "./mesero";
+import { startHourOf } from "../time";
 import { createModel } from "./model";
 
 export const REJECTION = "Este número no está dado de alta. Pídele al admin que te registre.";
@@ -25,7 +26,7 @@ export async function handleMessage(
   env: Env,
   rawPhone: string,
   text: string,
-  model: Model = createModel(env),
+  model?: Model,
 ): Promise<{ reply: string; kitchen: KitchenChange[] }> {
   const phone = normalizePhone(rawPhone);
   const role = await resolveRole(env, phone);
@@ -34,9 +35,10 @@ export async function handleMessage(
   const config = {
     configurable: {
       db: env.DB,
-      model,
+      // El modelo se crea después de saber quién habla: un número sin alta no lo necesita.
+      model: model ?? createModel(env),
       billClosesOrder: env.BILL_CLOSES_ORDER === "true",
-      businessDayStartHour: Number(env.BUSINESS_DAY_START_HOUR ?? "6"),
+      businessDayStartHour: startHourOf(env),
     },
   };
   const initialState = { chatId: phone, message: text };
@@ -46,6 +48,11 @@ export async function handleMessage(
       : await meseroGraph.invoke(initialState, config);
 
   const reply: string = finalState.reply ?? "";
-  await saveTurn(env.DB, { chatId: phone, message: text, role, initialState, finalState, reply });
+  // La orden ya quedó guardada: si falla la instantánea de depuración, no se pierde la respuesta.
+  try {
+    await saveTurn(env.DB, { chatId: phone, message: text, role, initialState, finalState, reply });
+  } catch (err) {
+    console.error("No se guardó el turno", err);
+  }
   return { reply, kitchen: finalState.kitchen ?? [] };
 }

@@ -6,6 +6,12 @@ import type { Env } from "./env";
 import { listPendingTickets } from "./services/tickets";
 
 export class Cocina extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    // Latido de la tablet: el runtime contesta "pong" solo, sin despertar al objeto.
+    this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+
   async fetch(request: Request): Promise<Response> {
     if (request.headers.get("Upgrade") !== "websocket") {
       return new Response("Se esperaba un WebSocket", { status: 426 });

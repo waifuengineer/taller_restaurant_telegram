@@ -7,6 +7,7 @@ import type { Env, Model } from "./env";
 import { notifyKitchen } from "./kitchen";
 import { normalizePhone } from "./services/catalog";
 import { createTranscriber, downloadTelegramFile } from "./speech";
+import { businessDate, startHourOf } from "./time";
 
 const UPDATE_RETENTION_MS = 24 * 60 * 60 * 1000;
 
@@ -118,8 +119,10 @@ export async function handleTelegram(request: Request, env: Env, deps: TelegramD
     if (!heard) return send(chatId, "No entendí el audio. ¿Me lo repites o me lo escribes?");
   }
 
-  const text = heard ?? message.text?.trim();
-  if (!text) return new Response("ok");
+  const raw = heard ?? message.text?.trim();
+  if (!raw) return new Response("ok");
+  // En grupos los comandos llegan como "/codigo@MiBot".
+  const text = raw.startsWith("/") ? raw.replace(/^(\/\w+)@\w+/, "$1") : raw;
 
   if (text === "/start") {
     return send(chatId, role ? "Hola, ya estás registrado. Mándame la orden." : REJECTION);
@@ -127,23 +130,39 @@ export async function handleTelegram(request: Request, env: Env, deps: TelegramD
 
   if (text === "/codigo") {
     if (!role) return send(chatId, REJECTION);
-    const code = await dailyCode(env.CODE_SECRET);
-    return send(chatId, `Código de hoy para el tablero de la cocina: ${code}\nCambia a medianoche.`);
+    try {
+      const startHour = startHourOf(env);
+      const code = await dailyCode(env.CODE_SECRET, businessDate(startHour));
+      return send(chatId, `Código de hoy para el tablero de la cocina: ${code}\nCambia todos los días a las ${startHour}:00.`);
+    } catch (err) {
+      console.error(err);
+      return send(chatId, problem(role, err, "No pude sacar el código."));
+    }
   }
 
+  let result: Awaited<ReturnType<typeof handleMessage>>;
   try {
-    const { reply, kitchen } = await handleMessage(env, phone, text, deps.model);
-    await notifyKitchen(env, kitchen);
-    // Con voz, se repite lo que se entendió para que el mesero cache un error de oído.
-    return send(chatId, heard ? `🎤 "${heard}"\n\n${reply}` : reply);
+    result = await handleMessage(env, phone, text, deps.model);
   } catch (err) {
     console.error(err);
     return send(chatId, problem(role, err, "Algo falló de mi lado. Inténtalo otra vez en un momento."));
   }
+
+  // La orden ya quedó guardada. Si avisarle a la tablet falla, no se le dice al mesero que
+  // falló (lo mandaría otra vez y se duplicaría): la tablet se pone al día al reconectar.
+  try {
+    await notifyKitchen(env, result.kitchen);
+  } catch (err) {
+    console.error("No se pudo avisar a la cocina", err);
+  }
+  // Con voz, se repite lo que se entendió para que el mesero cache un error de oído.
+  return send(chatId, heard ? `🎤 "${heard}"\n\n${result.reply}` : result.reply);
 }
 
 /** A la dueña se le dice qué falló (por ejemplo, qué llave falta); a los meseros, solo que falló. */
 function problem(role: string | null, err: unknown, generic: string): string {
   if (role !== "admin") return generic;
-  return `${generic}\n(Detalle para la dueña: ${err instanceof Error ? err.message : String(err)})`;
+  // Recortado: Telegram no manda mensajes de más de 4096 caracteres y un error de un proveedor puede ser largo.
+  const detail = (err instanceof Error ? err.message : String(err)).slice(0, 300);
+  return `${generic}\n(Detalle para la dueña: ${detail})`;
 }

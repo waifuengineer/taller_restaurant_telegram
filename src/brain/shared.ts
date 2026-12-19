@@ -10,10 +10,13 @@ export function deps(config: LangGraphRunnableConfig): Deps {
 }
 
 /** Una llamada al modelo con salida estructurada. `name` identifica la cajita. */
+// Tope por llamada al modelo: Telegram no espera al webhook para siempre.
+export const MODEL_TIMEOUT_MS = 15_000;
+
 export async function ask<T>(model: Model, name: string, schema: unknown, system: string, human: string): Promise<T> {
   return model
     .withStructuredOutput(schema, { name })
-    .invoke([new SystemMessage(system), new HumanMessage(human)]);
+    .invoke([new SystemMessage(system), new HumanMessage(human)], { timeout: MODEL_TIMEOUT_MS });
 }
 
 const NULL_STRINGS = new Set(["null", "none", "ninguno", "ninguna", ""]);

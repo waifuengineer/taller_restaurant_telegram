@@ -22,13 +22,20 @@ export function toCents(pesos: number): number {
  * Deja el teléfono como "+" y dígitos.
  * Los celulares de México se guardan sin el "1" viejo, porque así los manda Telegram:
  * "+52 1 81 1234 5678" -> "+528112345678".
+ * Un número de 10 dígitos se toma como de México: "81 1234 5678" -> "+528112345678".
  */
 export function normalizePhone(raw: string): string {
   const digits = raw.replace(/\D/g, "");
   if (digits.startsWith("521") && digits.length === 13) {
     return "+52" + digits.slice(3);
   }
+  if (digits.length === 10) return "+52" + digits;
   return "+" + digits;
+}
+
+/** Un teléfono ya normalizado con lada de país: "+" y al menos 11 dígitos. */
+export function isFullPhone(phone: string): boolean {
+  return /^\+\d{11,15}$/.test(phone);
 }
 
 export async function addProduct(

@@ -25,6 +25,27 @@ desplegado.
   escrita, `CODE_SECRET` vacío, número sin alta con llave faltante, día de la
   semana para que el modelo calcule "el viernes".
 
+## Corregido en el segundo repaso
+
+Pruebas en `test/review2.test.ts`.
+
+- Un mesero dado de alta con 10 dígitos ("81 1234 5678") se guardaba sin el
+  +52 y Telegram nunca lo reconocía. Ahora se guarda con +52, y un número
+  incompleto o vacío se rechaza.
+- LangChain reintentaba 6 veces con espera creciente. Ahora reintenta una vez,
+  cada llamada al modelo tiene tope de 15 s y la voz y la descarga de Telegram
+  de 20 s.
+- Una tablet que se conectaba justo al guardarse una comanda la veía dos
+  veces. La página ahora quita la repetida (probado con jsdom).
+- La X sobre una card que ya estaba despachada no hacía nada; ahora la quita.
+  Si avisar a las tablets falla, la X igual contesta bien.
+- Con el wifi colgado sin cerrarse, el aviso "Sin conexión" no salía.
+- `BUSINESS_DAY_START_HOUR` vacío ponía la jornada a medianoche.
+- "Corte del 30 de febrero" daba el corte del 2 de marzo.
+- Un WebSocket abierto con el código de ayer seguía recibiendo comandas
+  después de las 6 AM. Ahora se cierra en el primer aviso de la jornada nueva.
+- Faltaba la prueba de "no se cuelan platillos a una orden recién cobrada".
+
 ## Para decidir
 
 - **La dueña no puede tomar órdenes.** Su número solo va al cerebro del admin.
@@ -49,7 +70,8 @@ desplegado.
 - **Telegram y los tiempos.** La respuesta viaja en la respuesta del webhook.
   Si voz + dos llamadas al modelo tardan más de lo que Telegram espera, el
   mesero no recibe respuesta aunque la orden sí se guardó, y el reintento se
-  descarta por duplicado. Si pasa, la salida es contestar con `sendMessage`
+  descarta por duplicado. Los topes de tiempo lo hacen menos probable, pero
+  en el peor caso un turno puede sumar hasta ~1 minuto. Si pasa, la salida es contestar con `sendMessage`
   (el token del bot ya está configurado).
 - **CPU en arranque en frío.** El primer mensaje de un Worker recién levantado
   midió ~27 ms de CPU contra 10 ms del plan Free, y ahora carga tres SDKs de

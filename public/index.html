@@ -31,14 +31,28 @@
       lastSeen = Date.now();
       banner(false);
     });
+    // Una comanda nueva puede llegar cuando la tablet ya la tenía (se conectó en ese
+    // mismo instante): si hay dos cards con el mismo id, se queda la más nueva.
+    document.body.addEventListener("htmx:wsAfterMessage", () => {
+      const seen = new Set();
+      for (const card of [...document.querySelectorAll("#tablero .card")].reverse()) {
+        if (seen.has(card.id)) card.remove();
+        else seen.add(card.id);
+      }
+    });
     document.body.addEventListener("htmx:wsBeforeMessage", (e) => {
       lastSeen = Date.now();
       if (e.detail.message === "pong") e.preventDefault();
     });
-    document.body.addEventListener("htmx:wsClose", () => banner(true));
+    document.body.addEventListener("htmx:wsClose", (e) => {
+      banner(true);
+      // 4001: la sesión es de la jornada pasada; se vuelve a pedir el código.
+      if (e.detail.event?.code === 4001) htmx.ajax("GET", "/sesion", "#app");
+    });
     setInterval(() => {
       if (!document.querySelector("[ws-connect]")) return; // está en el formulario del código
       if (Date.now() - lastSeen > 45000) {
+        banner(true); // la conexión quedó colgada sin cerrarse
         socket = null;
         lastSeen = Date.now();
         htmx.ajax("GET", "/sesion", "#app");

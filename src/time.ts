@@ -18,7 +18,8 @@ export function localDate(now: Date | number = new Date()): string {
 
 /** BUSINESS_DAY_START_HOUR como número de 0 a 23; si viene mal, 6. */
 export function startHourOf(env: Pick<Env, "BUSINESS_DAY_START_HOUR">): number {
-  const hour = Number(env.BUSINESS_DAY_START_HOUR ?? DEFAULT_START_HOUR);
+  const raw = env.BUSINESS_DAY_START_HOUR?.trim();
+  const hour = raw ? Number(raw) : DEFAULT_START_HOUR;
   return Number.isInteger(hour) && hour >= 0 && hour <= 23 ? hour : DEFAULT_START_HOUR;
 }
 

@@ -4,8 +4,8 @@ import { checkCode, clearFailures, dailyCode, hasSession, registerAttempt, sessi
 import { handleMessage } from "./brain";
 import { cocinaStub } from "./cocina";
 import type { Env } from "./env";
-import { notifyDispatched, notifyFullBoard, notifyKitchen } from "./kitchen";
-import { dispatchTicket, getTicket, undoDispatch } from "./services/tickets";
+import { notifyDispatched, notifyFullBoard, notifyGone, notifyKitchen } from "./kitchen";
+import { dispatchTicket, undoDispatch } from "./services/tickets";
 import { handleTelegram, type TelegramDeps } from "./telegram";
 import { businessDate, startHourOf } from "./time";
 
@@ -63,9 +63,11 @@ export async function handleRequest(request: Request, env: Env, deps: Deps = {})
     if (!(await hasSession(request, env.CODE_SECRET, startHour))) return new Response("Sin sesión", { status: 401 });
     const id = Number(ticketRoute[1]);
     if (ticketRoute[2] === "despachar") {
-      if (await dispatchTicket(env.DB, id)) await notifyDispatched(env, (await getTicket(env.DB, id))!);
+      const dispatched = await dispatchTicket(env.DB, id);
+      // Si ya estaba despachada, la card que quedó en esta tablet es vieja: se quita igual.
+      await quietly(() => (dispatched ? notifyDispatched(env, id) : notifyGone(env, id)));
     } else if (await undoDispatch(env.DB, id)) {
-      await notifyFullBoard(env);
+      await quietly(() => notifyFullBoard(env));
     }
     return new Response(null, { status: 204 });
   }
@@ -80,4 +82,13 @@ export async function handleRequest(request: Request, env: Env, deps: Deps = {})
   }
 
   return new Response("No encontrado", { status: 404 });
+}
+
+/** Avisar a las tablets: lo de D1 ya quedó; si el aviso falla, se ponen al día al reconectar. */
+async function quietly(notify: () => Promise<void>): Promise<void> {
+  try {
+    await notify();
+  } catch (error) {
+    console.error("No se pudo avisar a la cocina", error);
+  }
 }

@@ -6,6 +6,10 @@ import type { Env } from "./env";
 
 export const DEFAULT_STT_MODEL = "gpt-transcribe";
 
+// Ninguna llamada de voz espera más que esto: Telegram no espera al webhook para siempre.
+const TIMEOUT_MS = 20_000;
+const limit = () => AbortSignal.timeout(TIMEOUT_MS);
+
 // Una nota de voz de Telegram es OGG/Opus.
 const MIME = "audio/ogg";
 
@@ -34,6 +38,7 @@ async function transcribeOpenAI(apiKey: string, model: string, audio: ArrayBuffe
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}` },
     body: form,
+    signal: limit(),
   });
   if (!res.ok) throw new Error(`OpenAI transcripción ${res.status}: ${await res.text()}`);
   const body = (await res.json()) as { text?: string };
@@ -51,6 +56,7 @@ async function transcribeGemini(apiKey: string, model: string, audio: ArrayBuffe
         { type: "audio", data: toBase64(audio), mime_type: MIME },
       ],
     }),
+    signal: limit(),
   });
   if (!res.ok) throw new Error(`Gemini transcripción ${res.status}: ${await res.text()}`);
   return geminiText(await res.json());
@@ -83,10 +89,12 @@ export function geminiText(body: GeminiInteraction): string {
 
 /** Baja un archivo de Telegram (getFile y luego la descarga). Necesita el token del bot. */
 export async function downloadTelegramFile(token: string, fileId: string): Promise<ArrayBuffer> {
-  const info = await fetch(`https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(fileId)}`);
+  const info = await fetch(`https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(fileId)}`, {
+    signal: limit(),
+  });
   const body = (await info.json()) as { ok: boolean; result?: { file_path?: string } };
   if (!body.ok || !body.result?.file_path) throw new Error(`Telegram getFile falló para ${fileId}`);
-  const file = await fetch(`https://api.telegram.org/file/bot${token}/${body.result.file_path}`);
+  const file = await fetch(`https://api.telegram.org/file/bot${token}/${body.result.file_path}`, { signal: limit() });
   if (!file.ok) throw new Error(`Telegram no dio el archivo (${file.status})`);
   return file.arrayBuffer();
 }

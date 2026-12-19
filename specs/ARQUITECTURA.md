@@ -194,14 +194,21 @@ Mensajes de voz: ver "Voz a texto" arriba.
 ### Seguridad del tablero: código del día
 
 - La dueña o cualquier número registrado le escribe `/codigo` al bot.
-- El código son 6 dígitos que salen de un HMAC del secreto con la fecha en
-  `America/Monterrey`. No se guarda en ningún lado y cambia solo a la
-  medianoche local.
+- El código son 6 dígitos que salen de un HMAC del secreto con la fecha de la
+  jornada en `America/Monterrey`. No se guarda en ningún lado y cambia solo
+  cuando empieza la jornada (`BUSINESS_DAY_START_HOUR`, 6 AM por defecto),
+  así que no se corta a medianoche con el local abierto.
 - La tablet lo escribe una vez. El Worker deja una cookie firmada,
-  `HttpOnly`, `Secure` y `SameSite=Strict`, que vence esa misma medianoche.
+  `HttpOnly`, `Secure` y `SameSite=Strict`, que vence al empezar la siguiente
+  jornada.
 - El WebSocket y la X grandota solo funcionan con esa cookie (y el WebSocket
-  revisa además que el `Origin` sea el mismo sitio).
-- 5 códigos equivocados desde la misma IP la bloquean 15 minutos.
+  revisa además que el `Origin` sea el mismo sitio). Cada WebSocket guarda la
+  jornada con la que entró; en el primer aviso de la jornada nueva se cierra y
+  la tablet vuelve a pedir el código.
+- La tablet manda un latido cada 20 s; si en 45 s no oye nada, enseña
+  "Sin conexión" y vuelve a cargar.
+- Cada intento de código cuenta antes de revisarlo: más de 5 desde la misma
+  IP la bloquean 15 minutos.
 
 ---
 

@@ -4,6 +4,10 @@ import { DurableObject } from "cloudflare:workers";
 import { fullBoard, undoBar } from "./board";
 import type { Env } from "./env";
 import { listPendingTickets } from "./services/tickets";
+import { businessDate, startHourOf } from "./time";
+
+// Código de cierre cuando la sesión de la tablet es de una jornada pasada.
+export const SESSION_EXPIRED = 4001;
 
 export class Cocina extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -17,7 +21,8 @@ export class Cocina extends DurableObject<Env> {
       return new Response("Se esperaba un WebSocket", { status: 426 });
     }
     const [client, server] = Object.values(new WebSocketPair());
-    this.ctx.acceptWebSocket(server);
+    // Cada conexión lleva la jornada con la que entró: a las 6 AM la sesión de ayer se corta.
+    this.ctx.acceptWebSocket(server, [this.today()]);
     // Al conectar (o reconectar) la tablet recibe el tablero completo: no se pierde nada.
     server.send(fullBoard(await listPendingTickets(this.env.DB)) + undoBar(null));
     return new Response(null, { status: 101, webSocket: client });
@@ -26,8 +31,13 @@ export class Cocina extends DurableObject<Env> {
   /** El Worker llama esto cuando cambia una comanda. */
   async broadcast(html: string): Promise<number> {
     let sent = 0;
+    const today = this.today();
     for (const ws of this.ctx.getWebSockets()) {
       try {
+        if (!this.ctx.getTags(ws).includes(today)) {
+          ws.close(SESSION_EXPIRED, "La sesión venció");
+          continue;
+        }
         ws.send(html);
         sent++;
       } catch {
@@ -35,6 +45,10 @@ export class Cocina extends DurableObject<Env> {
       }
     }
     return sent;
+  }
+
+  private today(): string {
+    return businessDate(startHourOf(this.env));
   }
 
   async webSocketMessage(): Promise<void> {

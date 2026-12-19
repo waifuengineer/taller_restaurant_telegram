@@ -27,7 +27,7 @@ export interface Env {
 // ChatDeepSeek lo cumple; en las pruebas se usa un modelo simulado.
 export interface Model {
   withStructuredOutput(schema: any, options: { name: string }): {
-    invoke(messages: unknown[]): Promise<any>;
+    invoke(messages: unknown[], options?: { timeout?: number }): Promise<any>;
   };
 }
 

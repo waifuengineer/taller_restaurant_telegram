@@ -34,13 +34,18 @@ export function apiKeyFor(env: Env, provider: Provider): string {
   return key;
 }
 
+// Sin esto LangChain reintenta 6 veces con espera creciente y un turno puede tardar
+// más de lo que Telegram espera al webhook. Mejor fallar rápido y que el mesero repita.
+// (El tope de tiempo por llamada va en ask(), porque Gemini no lo acepta aquí.)
+const LIMITS = { maxRetries: 1 };
+
 export function createModel(env: Env): Model {
   const model = env.TEXT_MODEL || DEFAULT_TEXT_MODEL;
   const provider = providerOf(model);
   const apiKey = apiKeyFor(env, provider);
 
-  if (provider === "deepseek") return new ChatDeepSeek({ apiKey, model, temperature: 0 }) as unknown as Model;
+  if (provider === "deepseek") return new ChatDeepSeek({ apiKey, model, temperature: 0, ...LIMITS }) as unknown as Model;
   // Los GPT-5 solo aceptan su temperature de fábrica, así que no se manda.
-  if (provider === "openai") return new ChatOpenAI({ apiKey, model }) as unknown as Model;
-  return new ChatGoogleGenerativeAI({ apiKey, model, temperature: 0 }) as unknown as Model;
+  if (provider === "openai") return new ChatOpenAI({ apiKey, model, ...LIMITS }) as unknown as Model;
+  return new ChatGoogleGenerativeAI({ apiKey, model, temperature: 0, ...LIMITS }) as unknown as Model;
 }

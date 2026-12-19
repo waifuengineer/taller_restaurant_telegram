@@ -5,6 +5,7 @@ import {
   addWaiter,
   findProduct,
   formatPrice,
+  isFullPhone,
   listProducts,
   normalizePhone,
   removeWaiter,
@@ -72,9 +73,12 @@ async function extractAddWaiter(state: State, config: Config) {
   return { extractedWaiter: result };
 }
 
+const BAD_PHONE = "No entendí el número. Dímelo con sus 10 dígitos, por ejemplo \"81 1234 5678\".";
+
 async function actAddWaiter(state: State, config: Config) {
   const { db } = deps(config);
   const phone = normalizePhone(state.extractedWaiter!.phone);
+  if (!isFullPhone(phone)) return { reply: BAD_PHONE };
   try {
     await addWaiter(db, phone);
     return { reply: `Mesero ${phone} dado de alta correctamente.` };
@@ -94,6 +98,7 @@ async function extractRemoveWaiter(state: State, config: Config) {
 async function actRemoveWaiter(state: State, config: Config) {
   const { db } = deps(config);
   const phone = normalizePhone(state.extractedWaiter!.phone);
+  if (!isFullPhone(phone)) return { reply: BAD_PHONE };
   const removed = await removeWaiter(db, phone);
   return { reply: removed ? `Mesero ${phone} dado de baja.` : `No encontré al mesero ${phone}.` };
 }
@@ -194,11 +199,18 @@ async function extractReport(state: State, config: Config) {
   return { extractedReport: { date: orNull(result.date) } };
 }
 
+/** "2026-12-17" sí; "2026-02-30" no (Date.parse lo pasaría al 2 de marzo). */
+function isRealDate(date: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const time = Date.parse(date);
+  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === date;
+}
+
 async function actReport(state: State, config: Config) {
   const { db, businessDayStartHour } = deps(config);
   const today = businessDate(businessDayStartHour);
   const date = state.extractedReport!.date ?? today;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) {
+  if (!isRealDate(date)) {
     return { reply: "No entendí de qué día quieres el corte. Dime por ejemplo \"corte de hoy\" o \"corte del 17 de diciembre\"." };
   }
   if (date > today) return { reply: "Ese día todavía no llega, no hay corte." };

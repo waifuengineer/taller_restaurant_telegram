@@ -3,6 +3,7 @@ import { handleMessage, REJECTION } from "../src/brain";
 import { getActiveOrder } from "../src/services/context";
 import { findOpenOrder } from "../src/services/orders";
 import { listPendingTickets } from "../src/services/tickets";
+import { addProduct } from "../src/services/catalog";
 import { ADMIN, count, env, fakeModel, seed, WAITER } from "./helpers";
 
 describe("despacho por rol", () => {
@@ -162,7 +163,7 @@ describe("mesero", () => {
     }));
   }
 
-  const BILL = "Cuenta de la orden 'mesa 1':\n- 2 × taco de asada (sin cebolla)\n- 1 × refresco\nTotal: 3 platillo(s).";
+  const BILL = "Cuenta de la orden 'mesa 1':\n- 2 × taco de asada (sin cebolla) $36\n- 1 × refresco $25\nTotal: $61 (3 platillos)";
   const askBill = () => fakeModel({ mesero_classify: { intent: "bill" }, mesero_bill: { label: "mesa 1" } });
   const paid = (label: string | null) => fakeModel({ mesero_classify: { intent: "paid" }, mesero_paid: { label } });
 
@@ -264,24 +265,93 @@ describe("admin", () => {
     expect(await count("waiters")).toBe(0);
   });
 
-  it("da de alta un producto con descripción y no duplica", async () => {
+  it("da de alta un producto con descripción y precio, y no duplica", async () => {
     const model = () =>
       fakeModel({
         admin_classify: { intent: "add_product" },
-        admin_add_product: { name: "Agua Fresca", details: "sabor del día" },
+        admin_add_product: { name: "Agua Fresca", details: "sabor del día", price: 22.5 },
       });
-    const first = await handleMessage(env, ADMIN, "agrega el producto agua fresca, descripción: sabor del día", model());
-    expect(first.reply).toBe("Producto 'agua fresca' agregado al menú.");
+    const first = await handleMessage(env, ADMIN, "agrega agua fresca a 22.50, descripción: sabor del día", model());
+    expect(first.reply).toBe("Producto 'agua fresca' agregado al menú a $22.50.");
+    const row = await env.DB.prepare("SELECT price_cents FROM products WHERE name = 'agua fresca'").first<any>();
+    expect(row.price_cents).toBe(2250);
     const second = await handleMessage(env, ADMIN, "agrega el producto agua fresca", model());
     expect(second.reply).toBe("El producto 'agua fresca' ya está en el menú.");
   });
 
-  it("detalles 'null' en texto se guardan como null", async () => {
-    await handleMessage(env, ADMIN, "agrega el producto gringa", fakeModel({
+  it("un producto sin precio se da de alta y la dueña recibe cómo ponérselo", async () => {
+    const { reply } = await handleMessage(env, ADMIN, "agrega el producto gringa", fakeModel({
       admin_classify: { intent: "add_product" },
-      admin_add_product: { name: "gringa", details: "null" },
+      admin_add_product: { name: "gringa", details: "null", price: null },
     }));
-    const row = await env.DB.prepare("SELECT details FROM products WHERE name = 'gringa'").first<any>();
-    expect(row.details).toBeNull();
+    expect(reply).toBe("Producto 'gringa' agregado al menú, pero sin precio. Dime \"gringa a 25\" para ponérselo.");
+    const row = await env.DB.prepare("SELECT details, price_cents FROM products WHERE name = 'gringa'").first<any>();
+    expect(row).toEqual({ details: null, price_cents: null });
+  });
+
+  it("cambia el precio de un producto que ya existe", async () => {
+    const ids = await seed();
+    const model = fakeModel({
+      admin_classify: { intent: "set_price" },
+      admin_set_price: (human: string) => {
+        expect(human).toContain(ids["taco de pastor"]);
+        return { product_id: ids["taco de pastor"], requested: "pastor", price: 20 };
+      },
+    });
+    const { reply } = await handleMessage(env, ADMIN, "el pastor ahora a 20", model);
+    expect(model.calls).toEqual(["admin_classify", "admin_set_price"]);
+    expect(reply).toBe("Listo, 'taco de pastor' ahora cuesta $20 (antes $17).");
+  });
+
+  it("cambiar el precio de algo que no está en el menú avisa", async () => {
+    await seed();
+    const { reply } = await handleMessage(env, ADMIN, "la pizza a 90", fakeModel({
+      admin_classify: { intent: "set_price" },
+      admin_set_price: { product_id: null, requested: "pizza", price: 90 },
+    }));
+    expect(reply).toBe("No encontré 'pizza' en el menú.");
+  });
+});
+
+describe("precios en la cuenta", () => {
+  const orderOne = (ids: Record<string, string>, product: string) =>
+    fakeModel({
+      mesero_classify: { intent: "order" },
+      mesero_order: { label: "mesa 1", items: [{ product_id: ids[product], requested: product, details: null, quantity: 1 }] },
+    });
+  const askBill = () => fakeModel({ mesero_classify: { intent: "bill" }, mesero_bill: { label: "mesa 1" } });
+
+  it("si la dueña sube el precio, lo ya pedido conserva el de antes", async () => {
+    const ids = await seed();
+    await handleMessage(env, WAITER, "mesa 1 un pastor", orderOne(ids, "taco de pastor"));
+    await handleMessage(env, ADMIN, "el pastor a 20", fakeModel({
+      admin_classify: { intent: "set_price" },
+      admin_set_price: { product_id: ids["taco de pastor"], requested: "pastor", price: 20 },
+    }));
+    await handleMessage(env, WAITER, "otro pastor", orderOne(ids, "taco de pastor"));
+    const { reply } = await handleMessage(env, WAITER, "cuenta de la mesa 1", askBill());
+    expect(reply).toBe(
+      "Cuenta de la orden 'mesa 1':\n- 1 × taco de pastor $17\n- 1 × taco de pastor $20\nTotal: $37 (2 platillos)",
+    );
+  });
+
+  it("lo que no tiene precio se puede pedir y la cuenta lo avisa aparte", async () => {
+    const ids = await seed();
+    const gringa = (await addProduct(env.DB, "gringa")).id;
+    await handleMessage(env, WAITER, "mesa 1 una gringa y un refresco", fakeModel({
+      mesero_classify: { intent: "order" },
+      mesero_order: {
+        label: "mesa 1",
+        items: [
+          { product_id: gringa, requested: "gringa", details: null, quantity: 1 },
+          { product_id: ids["refresco"], requested: "refresco", details: null, quantity: 1 },
+        ],
+      },
+    }));
+    const { reply } = await handleMessage(env, WAITER, "cuenta de la mesa 1", askBill());
+    expect(reply).toBe(
+      "Cuenta de la orden 'mesa 1':\n- 1 × gringa (sin precio)\n- 1 × refresco $25\nTotal: $25 (2 platillos)\n" +
+        "Ojo: 1 platillo(s) sin precio no están sumados. Pídele a la dueña que les ponga precio.",
+    );
   });
 });

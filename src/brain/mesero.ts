@@ -12,7 +12,7 @@ import {
 } from "../services/context";
 import {
   appendItems,
-  billLines,
+  billText,
   closeOrder,
   findOpenOrder,
   getOrder,
@@ -77,7 +77,13 @@ function expandItems(resolved: [ExtractedItem, Product][]): OrderItem[] {
   const result: OrderItem[] = [];
   for (const [item, product] of resolved) {
     for (let i = 0; i < item.quantity; i++) {
-      result.push({ product_id: product.id, product_name: product.name, details: item.details });
+      // El precio se copia ahora: si luego cambia, esta orden conserva el de hoy.
+      result.push({
+        product_id: product.id,
+        product_name: product.name,
+        details: item.details,
+        unit_price_cents: product.price_cents,
+      });
     }
   }
   return result;
@@ -298,7 +304,7 @@ async function actBill(state: State, config: Config): Promise<Partial<State>> {
     return { reply: `La orden '${order.label}' no tiene platillos capturados. No se cerró.` };
   }
 
-  const bill = `Cuenta de la orden '${order.label}':\n${billLines(order).join("\n")}\nTotal: ${order.items.length} platillo(s).`;
+  const bill = billText(order);
 
   // Con BILL_CLOSES_ORDER apagado (default), la orden sigue abierta hasta que digan "ya pagó".
   if (!billClosesOrder) return { reply: bill };

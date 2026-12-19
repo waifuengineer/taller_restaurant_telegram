@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { removeItem, appendItems, billLines, closeOrder, findOpenOrder, normalizeLabel, openOrder } from "../src/services/orders";
+import { removeItem, appendItems, billText, closeOrder, findOpenOrder, normalizeLabel, openOrder } from "../src/services/orders";
 import { dispatchTicket, listPendingTickets } from "../src/services/tickets";
 import { count, env, seed, WAITER } from "./helpers";
 
-const asada = (id: string, details: string | null = null) => ({ product_id: id, product_name: "taco de asada", details });
-const refresco = (id: string) => ({ product_id: id, product_name: "refresco", details: null });
+const asada = (id: string, details: string | null = null) => ({
+  product_id: id,
+  product_name: "taco de asada",
+  details,
+  unit_price_cents: 1800,
+});
+const refresco = (id: string) => ({ product_id: id, product_name: "refresco", details: null, unit_price_cents: 2500 });
 
 describe("órdenes", () => {
   it("normaliza la clave", () => {
@@ -72,7 +77,7 @@ describe("órdenes", () => {
   it("cerrar libera la clave; la orden nueva no toca la anterior", async () => {
     const ids = await seed();
     const { order } = await openOrder(env.DB, "mesa 1", WAITER, [asada(ids["taco de asada"], "sin cebolla")]);
-    expect(billLines(order)).toEqual(["- 1 × taco de asada (sin cebolla)"]);
+    expect(billText(order)).toBe("Cuenta de la orden 'mesa 1':\n- 1 × taco de asada (sin cebolla) $18\nTotal: $18 (1 platillo)");
     await closeOrder(env.DB, order.id);
     await expect(closeOrder(env.DB, order.id)).rejects.toThrow();
     expect(await findOpenOrder(env.DB, "mesa 1")).toBeNull();

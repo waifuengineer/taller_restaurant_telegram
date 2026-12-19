@@ -1,6 +1,16 @@
 import { Annotation, END, START, StateGraph, type LangGraphRunnableConfig } from "@langchain/langgraph";
 import { z } from "zod";
-import { addProduct, addWaiter, normalizePhone, removeWaiter } from "../services/catalog";
+import {
+  addProduct,
+  addWaiter,
+  findProduct,
+  formatPrice,
+  listProducts,
+  normalizePhone,
+  removeWaiter,
+  setPrice,
+  toCents,
+} from "../services/catalog";
 import { ask, deps, orNull } from "./shared";
 
 export const AdminState = Annotation.Root({
@@ -8,7 +18,8 @@ export const AdminState = Annotation.Root({
   message: Annotation<string>,
   intent: Annotation<string | null>,
   extractedWaiter: Annotation<{ phone: string } | null>,
-  extractedProduct: Annotation<{ name: string; details: string | null } | null>,
+  extractedProduct: Annotation<{ name: string; details: string | null; price: number | null } | null>,
+  extractedPrice: Annotation<{ product_id: string | null; requested: string; price: number } | null>,
   reply: Annotation<string | null>,
 });
 type State = typeof AdminState.State;
@@ -19,13 +30,14 @@ type Config = LangGraphRunnableConfig;
 const CLASSIFY_SYSTEM = `Eres el asistente del administrador de un taquero. Clasifica el mensaje en una de estas categorías:
 - "add_waiter": quiere dar de alta a un mesero
 - "remove_waiter": quiere dar de baja a un mesero
-- "add_product": quiere agregar un producto al menú
+- "add_product": quiere agregar un producto nuevo al menú (puede traer su precio)
+- "set_price": quiere ponerle o cambiarle el precio a un producto que ya está en el menú
 - "other": cualquier otro mensaje
 
 Responde solo con la categoría exacta.`;
 
 export const ClassifySchema = z.object({
-  intent: z.enum(["add_waiter", "remove_waiter", "add_product", "other"]),
+  intent: z.enum(["add_waiter", "remove_waiter", "add_product", "set_price", "other"]),
 });
 
 async function classify(state: State, config: Config) {
@@ -82,14 +94,16 @@ async function actRemoveWaiter(state: State, config: Config) {
   return { reply: removed ? `Mesero ${phone} dado de baja.` : `No encontré al mesero ${phone}.` };
 }
 
-// ─── Productos ───────────────────────────────────────────────────────────────
+// ─── Alta de producto ────────────────────────────────────────────────────────
 
-const EXTRACT_ADD_PRODUCT_SYSTEM = `Extrae el nombre del producto y sus detalles opcionales del mensaje del administrador.
-El nombre es obligatorio. Los detalles son una descripción adicional y deben ser null si no se mencionan.`;
+const EXTRACT_ADD_PRODUCT_SYSTEM = `Extrae el nombre del producto, sus detalles opcionales y su precio del mensaje del administrador.
+El nombre es obligatorio. Los detalles son una descripción adicional y deben ser null si no se mencionan.
+El precio es en pesos mexicanos, como número ("a 18", "$18", "18 pesos" → 18); null si no se menciona.`;
 
 export const ProductSchema = z.object({
   name: z.string().describe("Nombre del producto"),
   details: z.string().nullable().describe("Descripción adicional, o null si no se menciona"),
+  price: z.number().min(0).nullable().describe("Precio en pesos, o null si no se menciona"),
 });
 
 async function extractAddProduct(state: State, config: Config) {
@@ -97,25 +111,71 @@ async function extractAddProduct(state: State, config: Config) {
   const result = await ask<z.infer<typeof ProductSchema>>(
     model, "admin_add_product", ProductSchema, EXTRACT_ADD_PRODUCT_SYSTEM, state.message,
   );
-  return { extractedProduct: { name: result.name, details: orNull(result.details) } };
+  return { extractedProduct: { name: result.name, details: orNull(result.details), price: result.price } };
 }
 
 async function actAddProduct(state: State, config: Config) {
   const { db } = deps(config);
   const data = state.extractedProduct!;
+  const priceCents = data.price === null ? null : toCents(data.price);
   try {
-    const product = await addProduct(db, data.name, data.details);
-    return { reply: `Producto '${product.name}' agregado al menú.` };
+    const product = await addProduct(db, data.name, data.details, priceCents);
+    if (priceCents === null) {
+      return {
+        reply: `Producto '${product.name}' agregado al menú, pero sin precio. Dime "${product.name} a 25" para ponérselo.`,
+      };
+    }
+    return { reply: `Producto '${product.name}' agregado al menú a ${formatPrice(priceCents)}.` };
   } catch {
     return { reply: `El producto '${data.name.trim().toLowerCase()}' ya está en el menú.` };
   }
+}
+
+// ─── Cambiar precio ──────────────────────────────────────────────────────────
+
+const EXTRACT_PRICE_SYSTEM = `Eres el asistente del administrador de un taquero. Extrae a qué producto del catálogo
+le quiere poner o cambiar el precio, y el precio nuevo en pesos mexicanos.
+
+- product_id: el id del catálogo (null si el nombre no coincide con ningún producto)
+- requested: el nombre como lo escribió el administrador
+- price: el precio nuevo como número ("a 20", "$20", "20 pesos" → 20)`;
+
+export const PriceSchema = z.object({
+  product_id: z.string().nullable().describe("ID del catálogo, o null si no coincide"),
+  requested: z.string().describe("Nombre del producto según el administrador"),
+  price: z.number().min(0).describe("Precio nuevo en pesos"),
+});
+
+async function extractPrice(state: State, config: Config) {
+  const { db, model } = deps(config);
+  const products = await listProducts(db);
+  const catalog = products.length
+    ? products.map((p) => `- id: ${p.id}, nombre: ${p.name}`).join("\n")
+    : "(catálogo vacío)";
+  const result = await ask<z.infer<typeof PriceSchema>>(
+    model, "admin_set_price", PriceSchema, EXTRACT_PRICE_SYSTEM, `Catálogo:\n${catalog}\n\nMensaje: ${state.message}`,
+  );
+  return { extractedPrice: { ...result, product_id: orNull(result.product_id) } };
+}
+
+async function actSetPrice(state: State, config: Config) {
+  const { db } = deps(config);
+  const data = state.extractedPrice!;
+  const product = data.product_id ? await findProduct(db, data.product_id) : null;
+  if (!product) return { reply: `No encontré '${data.requested}' en el menú.` };
+
+  const priceCents = toCents(data.price);
+  await setPrice(db, product.id, priceCents);
+  const before = product.price_cents === null ? "" : ` (antes ${formatPrice(product.price_cents)})`;
+  return { reply: `Listo, '${product.name}' ahora cuesta ${formatPrice(priceCents)}${before}.` };
 }
 
 // ─── Otro ────────────────────────────────────────────────────────────────────
 
 async function actOther() {
   return {
-    reply: "No entendí tu mensaje. Puedes dar de alta meseros, dar de baja meseros o agregar productos al menú.",
+    reply:
+      "No entendí tu mensaje. Puedes dar de alta o de baja meseros, agregar productos al menú o cambiarles el precio.",
   };
 }
 
@@ -125,6 +185,7 @@ function routeIntent(state: State): string {
   if (state.intent === "add_waiter") return "extract_add_waiter";
   if (state.intent === "remove_waiter") return "extract_remove_waiter";
   if (state.intent === "add_product") return "extract_add_product";
+  if (state.intent === "set_price") return "extract_price";
   return "act_other";
 }
 
@@ -137,19 +198,24 @@ export const adminGraph = new StateGraph(AdminState)
   .addNode("act_remove_waiter", actRemoveWaiter)
   .addNode("extract_add_product", extractAddProduct)
   .addNode("act_add_product", actAddProduct)
+  .addNode("extract_price", extractPrice)
+  .addNode("act_set_price", actSetPrice)
   .addNode("act_other", actOther)
   .addEdge(START, "classify")
   .addConditionalEdges("classify", routeIntent, [
     "extract_add_waiter",
     "extract_remove_waiter",
     "extract_add_product",
+    "extract_price",
     "act_other",
   ])
   .addEdge("extract_add_waiter", "act_add_waiter")
   .addEdge("extract_remove_waiter", "act_remove_waiter")
   .addEdge("extract_add_product", "act_add_product")
+  .addEdge("extract_price", "act_set_price")
   .addEdge("act_add_waiter", END)
   .addEdge("act_remove_waiter", END)
   .addEdge("act_add_product", END)
+  .addEdge("act_set_price", END)
   .addEdge("act_other", END)
   .compile();

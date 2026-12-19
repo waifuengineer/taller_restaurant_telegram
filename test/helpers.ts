@@ -31,12 +31,20 @@ export function fakeModel(answers: Record<string, Answer>): Model & { calls: str
   };
 }
 
-/** Catálogo y un mesero de prueba. Regresa los ids de los productos por nombre. */
+/** Precios de prueba en centavos. */
+export const PRICES: Record<string, number> = {
+  "taco de asada": 1800,
+  "taco de pastor": 1700,
+  refresco: 2500,
+  burrito: 6000,
+};
+
+/** Catálogo con precios y un mesero de prueba. Regresa los ids de los productos por nombre. */
 export async function seed(): Promise<Record<string, string>> {
   await addWaiter(env.DB, WAITER);
   const ids: Record<string, string> = {};
-  for (const name of ["taco de asada", "taco de pastor", "refresco", "burrito"]) {
-    ids[name] = (await addProduct(env.DB, name)).id;
+  for (const [name, cents] of Object.entries(PRICES)) {
+    ids[name] = (await addProduct(env.DB, name, null, cents)).id;
   }
   return ids;
 }

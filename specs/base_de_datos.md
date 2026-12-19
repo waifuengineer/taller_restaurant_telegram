@@ -22,13 +22,16 @@ Las fechas se guardan como milisegundos desde 1970.
 Cada entrada representa un producto que el local tiene disponible para ordenar.
 Tiene un identificador generado automáticamente, un nombre (guardado en
 minúsculas y único dentro del catálogo para evitar duplicados), una descripción
-opcional, y la fecha de creación.
+opcional, el precio y la fecha de creación.
+
+El **precio** se guarda en centavos (entero: $18.50 es 1850) para no pelear
+con decimales. Puede estar vacío: un producto sin precio se puede ordenar,
+pero la cuenta lo marca "sin precio" y no lo suma. La dueña lo pone al dar de
+alta el producto o después ("el pastor a 20").
 
 El catálogo es el contrato entre el mesero y el sistema: si un producto no
 está aquí, no se puede ordenar. Los meseros no administran el catálogo; eso es
 responsabilidad de la dueña (ver [features/admin.md](features/admin.md)).
-El precio aún no forma parte del catálogo — está pendiente de especificar
-(ver nota en admin.md).
 
 ### `waiters` — meseros registrados
 
@@ -69,9 +72,12 @@ base misma impida dos órdenes abiertas con la misma clave.
 
 Cada fila es una unidad: si la mesa pide dos tacos de asada, hay dos filas
 idénticas, no una con cantidad 2. Cada una registra la orden, la comanda en
-la que salió a la cocina, el producto con su identificador, su nombre al
-momento de captura y los modificadores que pidió el comensal ("sin cebolla",
-"con todo").
+la que salió a la cocina, el producto con su identificador, su nombre y su
+**precio unitario al momento de captura**, y los modificadores que pidió el
+comensal ("sin cebolla", "con todo").
+
+Copiar el precio al ítem es a propósito: si la dueña sube el pastor mañana,
+las cuentas de hoy (y el corte de caja) siguen diciendo lo que se cobró.
 
 ### `tickets` — comandas
 

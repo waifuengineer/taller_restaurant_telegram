@@ -35,8 +35,7 @@ Todo corre en Cloudflare, en el plan gratuito y sin tarjeta:
   del día que el bot da con `/codigo`.
 - **Base**: SQLite (D1).
 
-Pendiente: dictar por voz, precios y total en pesos, y el corte de caja de la
-dueña (no se diseña sobre data que todavía no existe).
+Pendiente: dictar por voz y el corte de caja de la dueña.
 
 ## Specs
 
@@ -73,8 +72,9 @@ manda Telegram: `+52` y los 10 dígitos, sin el `1`.
 Con `npm run dev` corriendo, habla con el cerebro sin Telegram:
 
 ```bash
-# Como admin: dar de alta un producto y un mesero
-npm run chat -- +528100000000 "da de alta el producto taco de asada"
+# Como admin: dar de alta un producto con precio, cambiarlo y dar de alta un mesero
+npm run chat -- +528100000000 "da de alta el taco de asada a 18"
+npm run chat -- +528100000000 "el taco de asada ahora a 20"
 npm run chat -- +528100000000 "da de alta al mesero +528111111111"
 
 # Como mesero, en modo REPL

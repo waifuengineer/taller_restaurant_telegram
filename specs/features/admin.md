@@ -47,16 +47,45 @@ Feature: Número no registrado intenta ordenar
 ```gherkin
 Feature: Dar de alta un producto
 
-  Scenario: La dueña agrega un producto al catálogo
+  Scenario: La dueña agrega un producto con su precio
     Given el producto "taco de asada" no existe en el catálogo
-    When la dueña escribe "agrega el producto taco de asada"
-    Then el bot confirma el alta
+    When la dueña escribe "agrega el taco de asada a 18"
+    Then el bot confirma el alta con el precio ($18)
          y los meseros ya pueden ordenar ese producto
 
   Scenario: La dueña agrega un producto con descripción
     Given el producto "agua fresca" no existe en el catálogo
-    When la dueña escribe "agrega el producto agua fresca, descripción: sabor del día"
-    Then el bot confirma el alta con el nombre y la descripción
+    When la dueña escribe "agrega el producto agua fresca a 22.50, descripción: sabor del día"
+    Then el bot confirma el alta con el nombre y el precio
+
+  Scenario: La dueña agrega un producto sin decir el precio
+    Given el producto "gringa" no existe en el catálogo
+    When la dueña escribe "agrega el producto gringa"
+    Then el bot confirma el alta, avisa que quedó sin precio
+         y le dice cómo ponérselo ("gringa a 25")
+```
+
+## Cambiar el precio de un producto
+
+```gherkin
+Feature: Cambiar el precio de un producto
+
+  Scenario: La dueña sube un precio
+    Given el "taco de pastor" cuesta $17
+    When la dueña escribe "el pastor ahora a 20"
+    Then el bot confirma "ahora cuesta $20 (antes $17)"
+
+  Scenario: Lo que ya se pidió conserva su precio
+    Given la mesa uno pidió un pastor cuando costaba $17
+    When la dueña sube el pastor a $20
+    And la mesa uno pide otro pastor
+    Then la cuenta de la mesa uno trae un pastor a $17 y otro a $20
+
+  Scenario: Precio de un producto que no existe
+    Given "pizza" no está en el catálogo
+    When la dueña escribe "la pizza a 90"
+    Then el bot avisa que no encontró ese producto
+         y no crea nada
 ```
 
 ## Dar de alta un producto que ya existe
@@ -83,9 +112,7 @@ Feature: Dar de alta un producto que ya existe
 - Los **reportes** se especifican hasta que las features de mesero y cocinero
   estén resueltas: no se diseñan reportes sobre data que todavía no existe.
 
-## Dependencias
-
-- **Catálogo de productos y precios**: para que la cuenta del mesero traiga
-  "el total sumado", cada producto necesita un precio registrado en algún
-  lado. El catálogo existe (ya especificado arriba), pero los precios siguen
-  **pendientes de especificar**.
+- **Precios**: se guardan en pesos con centavos. Un producto sin precio se
+  puede ordenar igual (no se frena el servicio por eso), pero la cuenta lo
+  marca "sin precio" y avisa que no está sumado, para que la dueña se lo
+  ponga.

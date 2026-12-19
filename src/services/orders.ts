@@ -1,9 +1,11 @@
 import type { KitchenChange } from "../env";
+import { formatPrice } from "./catalog";
 
 export type OrderItem = {
   product_id: string;
   product_name: string;
   details: string | null;
+  unit_price_cents?: number | null; // precio al momento de pedirlo; null = sin precio
 };
 
 export type Order = {
@@ -25,7 +27,9 @@ export async function getOrder(db: D1Database, id: string): Promise<Order | null
   const order = await db.prepare("SELECT * FROM orders WHERE id = ?").bind(id).first<Order>();
   if (!order) return null;
   const { results } = await db
-    .prepare("SELECT product_id, product_name, details FROM order_items WHERE order_id = ? ORDER BY id")
+    .prepare(
+      "SELECT product_id, product_name, details, unit_price_cents FROM order_items WHERE order_id = ? ORDER BY id",
+    )
     .bind(id)
     .all<OrderItem>();
   return { ...order, items: results };
@@ -44,10 +48,10 @@ function insertItems(db: D1Database, orderId: string, items: OrderItem[], now: n
   return items.map((item) =>
     db
       .prepare(
-        `INSERT INTO order_items (order_id, ticket_id, product_id, product_name, details, created_at)
-         SELECT ?, MAX(id), ?, ?, ?, ? FROM tickets WHERE order_id = ? AND status = 'pending'`,
+        `INSERT INTO order_items (order_id, ticket_id, product_id, product_name, details, unit_price_cents, created_at)
+         SELECT ?, MAX(id), ?, ?, ?, ?, ? FROM tickets WHERE order_id = ? AND status = 'pending'`,
       )
-      .bind(orderId, item.product_id, item.product_name, item.details, now, orderId),
+      .bind(orderId, item.product_id, item.product_name, item.details, item.unit_price_cents ?? null, now, orderId),
   );
 }
 
@@ -178,8 +182,36 @@ export function groupItems(items: OrderItem[]): { name: string; details: string 
   return [...groups.values()];
 }
 
-export function billLines(order: Order): string[] {
-  return groupItems(order.items).map((g) =>
-    g.details ? `- ${g.count} × ${g.name} (${g.details})` : `- ${g.count} × ${g.name}`,
-  );
+/**
+ * La cuenta completa: un renglón por (producto, detalles, precio) con su importe y el total.
+ * Usa el precio que tenía cada ítem cuando se pidió. Lo que no tenía precio se avisa aparte.
+ */
+export function billText(order: Order): string {
+  const groups = new Map<string, { name: string; details: string | null; price: number | null; count: number }>();
+  for (const item of order.items) {
+    const price = item.unit_price_cents ?? null;
+    const key = JSON.stringify([item.product_name, item.details, price]);
+    const group = groups.get(key) ?? { name: item.product_name, details: item.details, price, count: 0 };
+    group.count += 1;
+    groups.set(key, group);
+  }
+
+  let total = 0;
+  let unpriced = 0;
+  const lines = [...groups.values()].map((g) => {
+    const what = g.details ? `${g.count} × ${g.name} (${g.details})` : `${g.count} × ${g.name}`;
+    if (g.price === null) {
+      unpriced += g.count;
+      return `- ${what} (sin precio)`;
+    }
+    total += g.price * g.count;
+    return `- ${what} ${formatPrice(g.price * g.count)}`;
+  });
+
+  const count = order.items.length;
+  let text = `Cuenta de la orden '${order.label}':\n${lines.join("\n")}\nTotal: ${formatPrice(total)} (${count} platillo${count === 1 ? "" : "s"})`;
+  if (unpriced > 0) {
+    text += `\nOjo: ${unpriced} platillo(s) sin precio no están sumados. Pídele a la dueña que les ponga precio.`;
+  }
+  return text;
 }

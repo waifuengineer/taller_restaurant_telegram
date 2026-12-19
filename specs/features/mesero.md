@@ -76,8 +76,18 @@ Feature: Cerrar la cuenta de una mesa
     Given la mesa uno ya tiene pedidos capturados
     When el mesero escribe "cuenta de la mesa uno"
     Then recibe el desglose completo del pedido con el total sumado
-         (y la mesa sigue abierta hasta que avise que ya pagó)
+         (un renglón por platillo con su importe, y el total en pesos)
+         y la mesa sigue abierta hasta que avise que ya pagó
+
+  Scenario: La cuenta trae algo sin precio
+    Given la mesa uno pidió una gringa, que todavía no tiene precio
+    When el mesero escribe "cuenta de la mesa uno"
+    Then la gringa aparece como "sin precio"
+         y el bot avisa que no está sumada en el total
 ```
+
+> Cada platillo se cobra al precio que tenía cuando se pidió, aunque la dueña
+> lo cambie después.
 
 > Configurable: con `BILL_CLOSES_ORDER = "true"` pedir la cuenta también
 > cierra la orden y ya no hace falta avisar el pago. Por default está en

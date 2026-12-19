@@ -11,7 +11,7 @@ export type OrderItem = {
 export type Order = {
   id: string;
   label: string;
-  waiter_phone: string;
+  waiter_id: string;
   status: "open" | "closed";
   created_at: number;
   closed_at: number | null;
@@ -77,7 +77,7 @@ async function lastPendingTicket(db: D1Database, orderId: string): Promise<numbe
 export async function openOrder(
   db: D1Database,
   label: string,
-  waiterPhone: string,
+  waiterId: string,
   items: OrderItem[],
 ): Promise<{ order: Order; changes: KitchenChange[] }> {
   if (items.length === 0) throw new Error("An order needs at least one item");
@@ -86,8 +86,8 @@ export async function openOrder(
   try {
     await db.batch([
       db
-        .prepare("INSERT INTO orders (id, label, waiter_phone, status, created_at) VALUES (?, ?, ?, 'open', ?)")
-        .bind(id, label, waiterPhone, now),
+        .prepare("INSERT INTO orders (id, label, waiter_id, status, created_at) VALUES (?, ?, ?, 'open', ?)")
+        .bind(id, label, waiterId, now),
       insertTicket(db, id, label, now),
       ...insertItems(db, id, items, now),
     ]);

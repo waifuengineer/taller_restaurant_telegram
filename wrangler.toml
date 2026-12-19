@@ -24,7 +24,6 @@ tag = "v1"
 new_sqlite_classes = ["Cocina"]
 
 [vars]
-ADMIN_PHONE = "+520000000000"
 # Texto (cerebro): deepseek-flash | gpt-5.4-mini | gemini-3.8-flash. El prefijo elige el proveedor.
 TEXT_MODEL = "deepseek-flash"
 # Voz a texto: gpt-transcribe | gemini-3.8-flash
@@ -36,4 +35,5 @@ BUSINESS_DAY_START_HOUR = "6"
 
 # Secretos (wrangler secret put …; en local van en .dev.vars):
 #   DEEPSEEK_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY (solo las de los modelos que uses),
-#   TELEGRAM_BOT_TOKEN (para las notas de voz), TELEGRAM_WEBHOOK_SECRET, CODE_SECRET
+#   TELEGRAM_BOT_TOKEN (para las notas de voz), TELEGRAM_WEBHOOK_SECRET, CODE_SECRET,
+#   ADMIN_CODE (con él la dueña se da a conocer con el bot; 12 caracteres o más)

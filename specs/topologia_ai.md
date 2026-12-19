@@ -5,9 +5,9 @@
 El sistema tiene una entrada única: un identificador de chat y un texto. Lo
 que salga al otro lado es también texto. Nada más cruza esa frontera.
 
-El canal de producción es Telegram: un webhook que recibe el update, traduce
-el id de Telegram al teléfono del usuario y pone en el mismo punto de entrada
-el teléfono y el texto. Para desarrollo hay además `npm run chat`, que habla
+El canal de producción es Telegram: un webhook que recibe el update, averigua
+de quién es la cuenta de Telegram (la dueña o qué mesero) y pone en el mismo
+punto de entrada quién habla y el texto. Para desarrollo hay además `npm run chat`, que habla
 con el mismo punto de entrada sin Telegram. **El cerebro no sabe,
 ni le importa, qué canal lo llama.** El canal solo transporta; no decide nada.
 
@@ -18,13 +18,13 @@ ni le importa, qué canal lo llama.** El canal solo transporta; no decide nada.
 Antes de llegar a cualquier modelo de lenguaje, el sistema resuelve quién
 está hablando:
 
-- Si el identificador de chat corresponde al número de la dueña, el mensaje
-  va al **cerebro del admin**.
-- Si el identificador está registrado en la tabla de meseros, va al **cerebro
-  del mesero**.
-- Cualquier otro número recibe un rechazo estático de inmediato: "Este número
-  no está dado de alta. Pídele al admin que te registre." Ningún modelo de
-  lenguaje se invoca.
+- Si la cuenta de Telegram es la de la dueña, el mensaje va al **cerebro del
+  admin**.
+- Si la cuenta está ligada a un mesero (entró con su código de invitación), va
+  al **cerebro del mesero**.
+- Cualquier otra cuenta no llega al cerebro: la primera vez se le pide el
+  código y después solo se le contesta si manda uno (ver ARQUITECTURA.md).
+  Ningún modelo de lenguaje se invoca.
 
 Este despacho es lógica de código puro. No hay prompt que decida el rol.
 
@@ -73,10 +73,15 @@ El clasificador reconoce cinco intenciones:
 
 ## Intenciones del admin
 
-El clasificador del admin reconoce seis intenciones:
+El clasificador del admin reconoce ocho intenciones:
 
-- **Alta de mesero** — registrar un número de teléfono para que pueda operar.
-- **Baja de mesero** — quitar un número registrado.
+- **Alta de mesero** — por nombre; el bot regresa su código de invitación
+  (8 dígitos, un solo uso, vence en 72 horas).
+- **Código nuevo** — otro código para un mesero que ya existe; el anterior
+  deja de servir.
+- **Baja de mesero** — por nombre.
+- **Ver meseros** — la lista, con quién todavía no entra o tiene el código
+  vencido.
 - **Alta de producto** — agregar un producto al catálogo, con su precio si lo
   dice.
 - **Precio** — ponerle o cambiarle el precio a un producto que ya existe. El

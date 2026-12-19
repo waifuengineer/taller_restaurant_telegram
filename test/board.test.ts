@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { dailyCode } from "../src/access";
 import { handleRequest } from "../src/app";
-import { count, env, fakeModel, seed, WAITER } from "./helpers";
+import { count, env, fakeModel, seed } from "./helpers";
 
 const BASE = "https://taqueria.test";
 
@@ -47,7 +47,7 @@ function order(ids: Record<string, string>, label: string, product: string, quan
 
 async function chat(text: string, model: ReturnType<typeof fakeModel>) {
   const res = await handleRequest(
-    new Request(`${BASE}/dev/chat`, { method: "POST", body: JSON.stringify({ phone: WAITER, text }) }),
+    new Request(`${BASE}/dev/chat`, { method: "POST", body: JSON.stringify({ as: "Juan", text }) }),
     env,
     { model },
   );
@@ -201,7 +201,7 @@ describe("tablero en vivo", () => {
 describe("chat de desarrollo", () => {
   it("/codigo da el código del día sin Telegram", async () => {
     const res = await handleRequest(
-      new Request(`${BASE}/dev/chat`, { method: "POST", body: JSON.stringify({ phone: WAITER, text: "/codigo" }) }),
+      new Request(`${BASE}/dev/chat`, { method: "POST", body: JSON.stringify({ as: "Juan", text: "/codigo" }) }),
       env,
     );
     expect(((await res.json()) as { reply: string }).reply).toBe(await dailyCode("secreto-codigo"));
@@ -209,7 +209,7 @@ describe("chat de desarrollo", () => {
 
   it("no existe si DEV_CHAT no está prendido", async () => {
     const res = await handleRequest(
-      new Request(`${BASE}/dev/chat`, { method: "POST", body: JSON.stringify({ phone: WAITER, text: "hola" }) }),
+      new Request(`${BASE}/dev/chat`, { method: "POST", body: JSON.stringify({ as: "Juan", text: "hola" }) }),
       { ...env, DEV_CHAT: undefined },
     );
     expect(res.status).toBe(404);

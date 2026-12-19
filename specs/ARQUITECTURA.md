@@ -177,14 +177,25 @@ La respuesta al mesero va **en la misma respuesta HTTP del webhook**
 (`{"method": "sendMessage", …}`), así el Worker no hace llamadas de salida
 para contestar. El token del bot solo se usa para bajar notas de voz.
 
-**Telegram no da el número de teléfono.** Solo da un id de usuario. Por eso,
-la primera vez el bot le pide al usuario que comparta su contacto con un
-botón; si el contacto es suyo, se guarda la relación id de Telegram →
-teléfono y desde ahí el cerebro sigue funcionando con teléfonos, igual que
-antes.
+**Telegram no da el número de teléfono**, solo un id de usuario. Por eso nadie
+se identifica por teléfono; cada cuenta de Telegram se liga con un código:
 
-Los números de México se guardan sin el `1` viejo de celular
-(`+52 1 81…` → `+5281…`), porque así los manda Telegram.
+- **Dueña:** le escribe al bot el secreto `ADMIN_CODE` (12 caracteres o más).
+  Su cuenta queda en la tabla `admins`. Hay una sola: si lo escribe desde otro
+  teléfono, la cuenta anterior deja de ser la dueña.
+- **Mesero:** la dueña lo da de alta por nombre ("da de alta a Juan") y el bot
+  le regresa un código de invitación de 8 dígitos, de un solo uso, que vence
+  en 72 horas. Cuando el mesero se lo escribe al bot, su id de Telegram queda
+  en su fila de `waiters` y el código se borra. "Código nuevo para Juan" da
+  otro (el anterior deja de servir); al usarlo desde otro teléfono, ese
+  teléfono reemplaza al viejo. La baja es por nombre.
+- **Cuenta desconocida:** la primera vez el bot le pide el código y anota que
+  ya se lo pidió; después solo contesta si el mensaje es un código. Cada
+  código cuenta como intento antes de revisarlo: más de 5 bloquean esa cuenta
+  15 minutos (misma tabla `login_attempts`, con llave `tg:<id>`).
+
+El cerebro recibe quién habla ya resuelto (`dueña` o el id del mesero), así
+que nunca se gasta una llamada al modelo en alguien sin alta.
 
 Cada `update_id` se anota para no procesar dos veces el mismo mensaje si
 Telegram reintenta.
@@ -193,7 +204,7 @@ Mensajes de voz: ver "Voz a texto" arriba.
 
 ### Seguridad del tablero: código del día
 
-- La dueña o cualquier número registrado le escribe `/codigo` al bot.
+- La dueña o cualquier mesero dado de alta le escribe `/codigo` al bot.
 - El código son 6 dígitos que salen de un HMAC del secreto con la fecha de la
   jornada en `America/Monterrey`. No se guarda en ningún lado y cambia solo
   cuando empieza la jornada (`BUSINESS_DAY_START_HOUR`, 6 AM por defecto),
@@ -231,7 +242,6 @@ Variables en `wrangler.toml`:
 
 | Variable | Descripción |
 |---|---|
-| `ADMIN_PHONE` | Número de la dueña, como lo manda Telegram (`+5281…`). |
 | `TEXT_MODEL` | Modelo del cerebro: `deepseek-flash` (default), `gpt-5.4-mini` o `gemini-3.8-flash`. |
 | `STT_MODEL` | Modelo de voz a texto: `gpt-transcribe` (default) o `gemini-3.8-flash`. |
 | `BILL_CLOSES_ORDER` | `"false"` (default): pedir la cuenta solo manda el desglose y la orden se cierra cuando el mesero avisa "ya pagó la mesa X". `"true"`: pedir la cuenta también cierra la orden, como antes. |

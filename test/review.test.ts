@@ -2,12 +2,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { dailyCode } from "../src/access";
 import { handleRequest } from "../src/app";
-import { handleMessage, REJECTION } from "../src/brain";
+import { handleMessage } from "../src/brain";
+import { ASK_CODE } from "../src/telegram";
 import { MAX_QUANTITY } from "../src/brain/mesero";
 import { findOpenOrder, openOrder } from "../src/services/orders";
 import { listPendingTickets } from "../src/services/tickets";
 import { geminiText } from "../src/speech";
-import { ADMIN, count, env, fakeModel, seed, WAITER } from "./helpers";
+import { count, env, fakeModel, linkTelegram, seed, WAITER, AS_WAITER } from "./helpers";
 
 afterEach(() => vi.useRealTimers());
 
@@ -22,22 +23,22 @@ const onlyLabel = (label: string) =>
 describe("ítems que esperan su mesa", () => {
   it("si la siguiente orden trae mesa, lo que esperaba se va con ella y no con otra mesa", async () => {
     const ids = await seed();
-    await handleMessage(env, WAITER, "dos de asada", order(ids, null, "taco de asada", 2));
-    const { reply } = await handleMessage(env, WAITER, "mesa 3 un refresco", order(ids, "mesa 3", "refresco"));
+    await handleMessage(env, AS_WAITER, "dos de asada", order(ids, null, "taco de asada", 2));
+    const { reply } = await handleMessage(env, AS_WAITER, "mesa 3 un refresco", order(ids, "mesa 3", "refresco"));
     expect(reply).toBe("Listo, agregué 3 platillo(s) a la orden 'mesa 3' (incluye 2 que tenías anotado(s)).");
     expect((await findOpenOrder(env.DB, "mesa 3"))!.items).toHaveLength(3);
 
     // Cambiar a otra mesa ya no arrastra los asada.
-    const moved = await handleMessage(env, WAITER, "mesa 5", onlyLabel("mesa 5"));
+    const moved = await handleMessage(env, AS_WAITER, "mesa 5", onlyLabel("mesa 5"));
     expect(moved.reply).toBe("No hay orden abierta con la clave 'mesa 5'. ¿Qué quieres ordenar?");
     expect(await findOpenOrder(env.DB, "mesa 5")).toBeNull();
   });
 
   it("dos mensajes sin mesa se juntan, no se pisan", async () => {
     const ids = await seed();
-    await handleMessage(env, WAITER, "dos de asada", order(ids, null, "taco de asada", 2));
-    await handleMessage(env, WAITER, "y un refresco", order(ids, null, "refresco"));
-    const { reply } = await handleMessage(env, WAITER, "mesa 1", onlyLabel("mesa 1"));
+    await handleMessage(env, AS_WAITER, "dos de asada", order(ids, null, "taco de asada", 2));
+    await handleMessage(env, AS_WAITER, "y un refresco", order(ids, null, "refresco"));
+    const { reply } = await handleMessage(env, AS_WAITER, "mesa 1", onlyLabel("mesa 1"));
     expect(reply).toBe("Orden 'mesa 1' con 3 platillo(s) anotado(s).");
   });
 });
@@ -45,16 +46,25 @@ describe("ítems que esperan su mesa", () => {
 describe("cantidades enormes", () => {
   it(`más de ${MAX_QUANTITY} de un platillo se pregunta en vez de capturarse`, async () => {
     const ids = await seed();
-    const { reply } = await handleMessage(env, WAITER, "mesa 1 mil de asada", order(ids, "mesa 1", "taco de asada", 1000));
+    const { reply } = await handleMessage(env, AS_WAITER, "mesa 1 mil de asada", order(ids, "mesa 1", "taco de asada", 1000));
     expect(reply).toContain("¿Seguro que son 1000 de taco de asada?");
     expect(await count("order_items")).toBe(0);
   });
 });
 
+let updateId = 5000;
+function webhook(text: string): Request {
+  return new Request("https://taqueria.test/telegram", {
+    method: "POST",
+    headers: { "X-Telegram-Bot-Api-Secret-Token": "secreto-telegram" },
+    body: JSON.stringify({ update_id: updateId++, message: { chat: { id: 77 }, from: { id: 77 }, text } }),
+  });
+}
+
 describe("rol antes que modelo", () => {
-  it("un número sin alta recibe el rechazo aunque falte la llave del modelo", async () => {
-    const { reply } = await handleMessage({ ...env, TEXT_MODEL: "gpt-5.4-mini" }, "+528199999999", "hola");
-    expect(reply).toBe(REJECTION);
+  it("alguien sin alta recibe la petición del código aunque falte la llave del modelo", async () => {
+    const res = await handleRequest(webhook("hola"), { ...env, TEXT_MODEL: "gpt-5.4-mini" });
+    expect(((await res.json()) as any).text).toBe(ASK_CODE);
   });
 });
 
@@ -69,24 +79,10 @@ describe("comandas", () => {
   });
 });
 
-let updateId = 5000;
-function webhook(text: string): Request {
-  return new Request("https://taqueria.test/telegram", {
-    method: "POST",
-    headers: { "X-Telegram-Bot-Api-Secret-Token": "secreto-telegram" },
-    body: JSON.stringify({ update_id: updateId++, message: { chat: { id: 77 }, from: { id: 77 }, text } }),
-  });
-}
-async function linkPhone(phone: string) {
-  await env.DB.prepare("INSERT INTO telegram_users (telegram_id, phone, created_at) VALUES (77, ?, ?)")
-    .bind(phone, Date.now())
-    .run();
-}
-
 describe("webhook después de guardar", () => {
   it("si avisarle a la tablet falla, el mesero recibe su confirmación (y no la manda otra vez)", async () => {
     const ids = await seed();
-    await linkPhone(WAITER);
+    await linkTelegram(77, "mesero");
     const brokenKitchen = {
       ...env,
       COCINA: {
@@ -103,14 +99,14 @@ describe("webhook después de guardar", () => {
   });
 
   it("/codigo@MiBot funciona igual que /codigo y dice a qué hora cambia", async () => {
-    await linkPhone(ADMIN);
+    await linkTelegram(77, "admin");
     const body: any = await (await handleRequest(webhook("/codigo@TaqueriaBot"), env)).json();
     expect(body.text).toContain(await dailyCode("secreto-codigo"));
     expect(body.text).toContain("Cambia todos los días a las 6:00.");
   });
 
   it("el detalle de un error para la dueña se recorta", async () => {
-    await linkPhone(ADMIN);
+    await linkTelegram(77, "admin");
     const longError = fakeModel({});
     longError.withStructuredOutput = () => ({
       invoke: async () => {
@@ -131,7 +127,7 @@ describe("tablero a medianoche", () => {
     form.set("codigo", await dailyCode("secreto-codigo", "2026-12-18"));
     const login = await handleRequest(new Request("https://taqueria.test/entrar", { method: "POST", body: form }), env);
     const cookie = login.headers.get("Set-Cookie")!.split(";")[0];
-    await handleMessage(env, WAITER, "mesa 1 un asada", order(ids, "mesa 1", "taco de asada"));
+    await handleMessage(env, AS_WAITER, "mesa 1 un asada", order(ids, "mesa 1", "taco de asada"));
     const ticket = await env.DB.prepare("SELECT id FROM tickets").first<{ id: number }>();
 
     vi.setSystemTime(new Date("2026-12-19T06:10:00Z")); // 12:10 AM del 19

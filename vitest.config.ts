@@ -10,7 +10,7 @@ export default defineConfig(async () => {
         miniflare: {
           bindings: {
             TEST_MIGRATIONS: migrations,
-            ADMIN_PHONE: "+528100000000",
+            ADMIN_CODE: "codigo-de-la-duena-2026",
             TELEGRAM_WEBHOOK_SECRET: "secreto-telegram",
             CODE_SECRET: "secreto-codigo",
             DEV_CHAT: "1",

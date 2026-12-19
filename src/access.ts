@@ -74,7 +74,8 @@ export async function hasSession(request: Request, secret: string, startHour: nu
 /**
  * Cuenta el intento ANTES de revisar el código, en una sola escritura atómica: así ni
  * mandando muchos a la vez se revisan más de 5. El sexto queda bloqueado 15 minutos.
- * Un acierto borra la cuenta (clearFailures).
+ * Un acierto borra la cuenta (clearFailures). La llave es la IP para el código de la
+ * tablet, o "tg:<id>" para los códigos de invitación que se escriben en Telegram.
  */
 export async function registerAttempt(db: D1Database, ip: string, now = Date.now()): Promise<{ blocked: boolean }> {
   const row = await db

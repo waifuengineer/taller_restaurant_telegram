@@ -1,11 +1,11 @@
 // Webhook de Telegram. La respuesta al usuario va en la misma respuesta HTTP,
 // así no hacen falta llamadas de salida para contestar. El token del bot solo
 // se usa para bajar las notas de voz.
-import { dailyCode } from "./access";
-import { handleMessage, REJECTION, resolveRole } from "./brain";
+import { clearFailures, dailyCode, registerAttempt } from "./access";
+import { handleMessage } from "./brain";
 import type { Env, Model } from "./env";
 import { notifyKitchen } from "./kitchen";
-import { normalizePhone } from "./services/catalog";
+import { firstContact, forgetStranger, inviteCodeIn, redeemInvite, setAdmin, type Who, whoIs } from "./services/staff";
 import { createTranscriber, downloadTelegramFile } from "./speech";
 import { businessDate, startHourOf } from "./time";
 
@@ -25,27 +25,53 @@ type TelegramMessage = {
   from?: { id: number };
   text?: string;
   voice?: { file_id: string; duration: number };
-  contact?: { phone_number: string; user_id?: number };
 };
 
 function send(chatId: number, text: string, extra: Record<string, unknown> = {}): Response {
   return Response.json({ method: "sendMessage", chat_id: chatId, text, ...extra });
 }
 
-const ASK_CONTACT = {
-  reply_markup: {
-    keyboard: [[{ text: "📱 Compartir mi número", request_contact: true }]],
-    resize_keyboard: true,
-    one_time_keyboard: true,
-  },
-};
+export const ASK_CODE =
+  "Hola. Para usar el bot escribe el código que te dio la dueña. Si no tienes uno, pídeselo.";
 
-async function phoneOf(db: D1Database, telegramId: number): Promise<string | null> {
-  const row = await db
-    .prepare("SELECT phone FROM telegram_users WHERE telegram_id = ?")
-    .bind(telegramId)
-    .first<{ phone: string }>();
-  return row?.phone ?? null;
+// ADMIN_CODE corto no se acepta: se podría adivinar.
+export const MIN_ADMIN_CODE = 12;
+
+async function sameText(a: string, b: string): Promise<boolean> {
+  const enc = new TextEncoder();
+  const [ha, hb] = await Promise.all([crypto.subtle.digest("SHA-256", enc.encode(a)), crypto.subtle.digest("SHA-256", enc.encode(b))]);
+  return crypto.subtle.timingSafeEqual(ha, hb);
+}
+
+/**
+ * Alguien sin alta escribió. La primera vez se le pide el código; después solo se le
+ * contesta si manda un código (el de la dueña o uno de invitación). A lo demás, silencio.
+ */
+async function stranger(env: Env, chatId: number, telegramId: number, text: string | undefined): Promise<Response> {
+  const adminCode = env.ADMIN_CODE?.trim() ?? "";
+  if (text && adminCode.length >= MIN_ADMIN_CODE && (await sameText(text, adminCode))) {
+    await setAdmin(env.DB, telegramId);
+    await forgetStranger(env.DB, telegramId);
+    return send(chatId, "Listo, ya te reconozco como la dueña. Si entras desde otro teléfono, esta cuenta deja de serlo.");
+  }
+
+  const code = text ? inviteCodeIn(text) : null;
+  if (!code) {
+    // Solo se le pide la primera vez (o si manda /start); luego no se le contesta.
+    if ((await firstContact(env.DB, telegramId)) || text === "/start") return send(chatId, ASK_CODE);
+    return new Response("ok");
+  }
+
+  // Cada código cuenta como intento antes de revisarlo: 5 seguidos equivocados bloquean 15 minutos.
+  const attempts = `tg:${telegramId}`;
+  if ((await registerAttempt(env.DB, attempts)).blocked) {
+    return send(chatId, "Demasiados códigos equivocados. Espera 15 minutos y vuelve a intentar.");
+  }
+  const name = await redeemInvite(env.DB, code, telegramId);
+  if (!name) return send(chatId, "Ese código no sirve o ya venció. Pídele uno nuevo a la dueña.");
+  await clearFailures(env.DB, attempts);
+  await forgetStranger(env.DB, telegramId);
+  return send(chatId, `Listo, ${name}, ya te reconozco. Mándame las órdenes por texto o por nota de voz.`);
 }
 
 /** Anota el update; si ya estaba, Telegram está reintentando y no se procesa otra vez. */
@@ -78,35 +104,15 @@ export async function handleTelegram(request: Request, env: Env, deps: TelegramD
   const chatId = message.chat.id;
   const telegramId = message.from.id;
 
-  // Compartió su contacto: solo vale si es el suyo.
-  if (message.contact) {
-    if (message.contact.user_id !== telegramId) {
-      return send(chatId, "Comparte tu propio número con el botón, no el de alguien más.", ASK_CONTACT);
-    }
-    const phone = normalizePhone(message.contact.phone_number);
-    await env.DB.prepare(
-      `INSERT INTO telegram_users (telegram_id, phone, created_at) VALUES (?, ?, ?)
-       ON CONFLICT (telegram_id) DO UPDATE SET phone = excluded.phone`,
-    )
-      .bind(telegramId, phone, Date.now())
-      .run();
-    const role = await resolveRole(env, phone);
-    const text = role
-      ? `Listo, ya te reconozco (${phone}).`
-      : `Guardé tu número (${phone}), pero no está dado de alta. Pídele al admin que te registre.`;
-    return send(chatId, text, { reply_markup: { remove_keyboard: true } });
+  const who = await whoIs(env.DB, telegramId);
+  if (!who) {
+    const raw = message.text?.trim();
+    return stranger(env, chatId, telegramId, raw?.replace(/^(\/\w+)@\w+/, "$1"));
   }
-
-  const phone = await phoneOf(env.DB, telegramId);
-  if (!phone) {
-    return send(chatId, "Hola. Para usar el bot, comparte tu número con el botón de abajo.", ASK_CONTACT);
-  }
-  const role = await resolveRole(env, phone);
 
   // Nota de voz: se transcribe y sigue el mismo camino que un mensaje escrito.
   let heard: string | null = null;
   if (message.voice) {
-    if (!role) return send(chatId, REJECTION);
     if (message.voice.duration > MAX_VOICE_SECONDS) {
       return send(chatId, `El audio está muy largo. Mándalo en partes de menos de ${MAX_VOICE_SECONDS} segundos.`);
     }
@@ -114,7 +120,7 @@ export async function handleTelegram(request: Request, env: Env, deps: TelegramD
       heard = (await (deps.voiceToText ?? defaultVoiceToText(env))(message.voice.file_id)).trim();
     } catch (err) {
       console.error(err);
-      return send(chatId, problem(role, err, "No pude transcribir el audio. ¿Me lo escribes?"));
+      return send(chatId, problem(who, err, "No pude transcribir el audio. ¿Me lo escribes?"));
     }
     if (!heard) return send(chatId, "No entendí el audio. ¿Me lo repites o me lo escribes?");
   }
@@ -125,27 +131,26 @@ export async function handleTelegram(request: Request, env: Env, deps: TelegramD
   const text = raw.startsWith("/") ? raw.replace(/^(\/\w+)@\w+/, "$1") : raw;
 
   if (text === "/start") {
-    return send(chatId, role ? "Hola, ya estás registrado. Mándame la orden." : REJECTION);
+    return send(chatId, who.role === "admin" ? "Hola. Ya te reconozco como la dueña." : `Hola, ${who.name}. Mándame la orden.`);
   }
 
   if (text === "/codigo") {
-    if (!role) return send(chatId, REJECTION);
     try {
       const startHour = startHourOf(env);
       const code = await dailyCode(env.CODE_SECRET, businessDate(startHour));
       return send(chatId, `Código de hoy para el tablero de la cocina: ${code}\nCambia todos los días a las ${startHour}:00.`);
     } catch (err) {
       console.error(err);
-      return send(chatId, problem(role, err, "No pude sacar el código."));
+      return send(chatId, problem(who, err, "No pude sacar el código."));
     }
   }
 
   let result: Awaited<ReturnType<typeof handleMessage>>;
   try {
-    result = await handleMessage(env, phone, text, deps.model);
+    result = await handleMessage(env, who, text, deps.model);
   } catch (err) {
     console.error(err);
-    return send(chatId, problem(role, err, "Algo falló de mi lado. Inténtalo otra vez en un momento."));
+    return send(chatId, problem(who, err, "Algo falló de mi lado. Inténtalo otra vez en un momento."));
   }
 
   // La orden ya quedó guardada. Si avisarle a la tablet falla, no se le dice al mesero que
@@ -160,8 +165,8 @@ export async function handleTelegram(request: Request, env: Env, deps: TelegramD
 }
 
 /** A la dueña se le dice qué falló (por ejemplo, qué llave falta); a los meseros, solo que falló. */
-function problem(role: string | null, err: unknown, generic: string): string {
-  if (role !== "admin") return generic;
+function problem(who: Who, err: unknown, generic: string): string {
+  if (who.role !== "admin") return generic;
   // Recortado: Telegram no manda mensajes de más de 4096 caracteres y un error de un proveedor puede ser largo.
   const detail = (err instanceof Error ? err.message : String(err)).slice(0, 300);
   return `${generic}\n(Detalle para la dueña: ${detail})`;

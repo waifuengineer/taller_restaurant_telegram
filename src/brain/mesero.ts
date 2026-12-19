@@ -55,9 +55,9 @@ async function catalogText(db: D1Database): Promise<string> {
 }
 
 /** La orden abierta con esa clave, o la que el mesero trae en mano si no dijo clave. */
-async function resolveOrder(db: D1Database, phone: string, label: string | null): Promise<Order | null> {
+async function resolveOrder(db: D1Database, waiterId: string, label: string | null): Promise<Order | null> {
   if (label) return findOpenOrder(db, normalizeLabel(label));
-  const activeId = await getActiveOrder(db, phone);
+  const activeId = await getActiveOrder(db, waiterId);
   if (!activeId) return null;
   const order = await getOrder(db, activeId);
   return order && order.status === "open" ? order : null;
@@ -93,12 +93,12 @@ function expandItems(resolved: [ExtractedItem, Product][]): OrderItem[] {
 }
 
 /** Suma a la orden abierta con esa clave o la crea, y la deja en mano del mesero. */
-async function openOrAppend(db: D1Database, phone: string, label: string, items: OrderItem[]) {
+async function openOrAppend(db: D1Database, waiterId: string, label: string, items: OrderItem[]) {
   const existing = await findOpenOrder(db, label);
   const { order, changes } = existing
     ? await appendItems(db, existing.id, items)
-    : await openOrder(db, label, phone, items);
-  await setActiveOrder(db, phone, order.id);
+    : await openOrder(db, label, waiterId, items);
+  await setActiveOrder(db, waiterId, order.id);
   return changes;
 }
 
@@ -179,7 +179,7 @@ async function extractOrder(state: State, config: Config) {
 
 async function actOrder(state: State, config: Config): Promise<Partial<State>> {
   const { db } = deps(config);
-  const phone = state.chatId;
+  const waiterId = state.chatId;
   const { label, items } = state.extractedOrder!;
 
   // Algo que no está en el catálogo: no se captura nada.
@@ -201,10 +201,10 @@ async function actOrder(state: State, config: Config): Promise<Partial<State>> {
   // Clave y platillos. Si había platillos esperando su mesa, se van con estos.
   if (label && resolved.length > 0) {
     const norm = normalizeLabel(label);
-    const pending = (await getPendingItems(db, phone)) ?? [];
+    const pending = (await getPendingItems(db, waiterId)) ?? [];
     const newItems = [...pending, ...expandItems(resolved)];
-    const kitchen = await openOrAppend(db, phone, norm, newItems);
-    if (pending.length > 0) await clearPendingItems(db, phone);
+    const kitchen = await openOrAppend(db, waiterId, norm, newItems);
+    if (pending.length > 0) await clearPendingItems(db, waiterId);
     const extra = pending.length > 0 ? ` (incluye ${pending.length} que tenías anotado(s))` : "";
     return { reply: `Listo, agregué ${newItems.length} platillo(s) a la orden '${norm}'${extra}.`, kitchen };
   }
@@ -212,31 +212,31 @@ async function actOrder(state: State, config: Config): Promise<Partial<State>> {
   // Platillos sin clave: van a la orden en mano o se guardan esperando la mesa.
   if (resolved.length > 0) {
     const newItems = expandItems(resolved);
-    const activeId = await getActiveOrder(db, phone);
+    const activeId = await getActiveOrder(db, waiterId);
     const active = activeId ? await getOrder(db, activeId) : null;
     if (active && active.status === "open") {
       const { changes } = await appendItems(db, active.id, newItems);
-      await setActiveOrder(db, phone, active.id);
+      await setActiveOrder(db, waiterId, active.id);
       return { reply: `Listo, agregué ${newItems.length} platillo(s) a la orden '${active.label}'.`, kitchen: changes };
     }
     // Se suman a lo que ya esperaba su mesa, no lo reemplazan.
-    const pending = (await getPendingItems(db, phone)) ?? [];
-    await setPendingItems(db, phone, [...pending, ...newItems]);
+    const pending = (await getPendingItems(db, waiterId)) ?? [];
+    await setPendingItems(db, waiterId, [...pending, ...newItems]);
     return { reply: "Anotado. ¿Para qué mesa u orden es?" };
   }
 
   // Clave sin platillos: completa lo pendiente o cambia de orden.
   if (label) {
     const norm = normalizeLabel(label);
-    const pending = await getPendingItems(db, phone);
+    const pending = await getPendingItems(db, waiterId);
     if (pending && pending.length > 0) {
-      const kitchen = await openOrAppend(db, phone, norm, pending);
-      await clearPendingItems(db, phone);
+      const kitchen = await openOrAppend(db, waiterId, norm, pending);
+      await clearPendingItems(db, waiterId);
       return { reply: `Orden '${norm}' con ${pending.length} platillo(s) anotado(s).`, kitchen };
     }
     const existing = await findOpenOrder(db, norm);
     if (existing) {
-      await setActiveOrder(db, phone, existing.id);
+      await setActiveOrder(db, waiterId, existing.id);
       return { reply: `Cambié a la orden '${norm}'.` };
     }
     return { reply: `No hay orden abierta con la clave '${norm}'. ¿Qué quieres ordenar?` };
@@ -309,10 +309,10 @@ async function extractBill(state: State, config: Config) {
 
 async function actBill(state: State, config: Config): Promise<Partial<State>> {
   const { db, billClosesOrder } = deps(config);
-  const phone = state.chatId;
+  const waiterId = state.chatId;
   const label = state.extractedBill!.label;
 
-  const order = await resolveOrder(db, phone, label);
+  const order = await resolveOrder(db, waiterId, label);
   if (!order) {
     const labelMsg = label ? `'${normalizeLabel(label)}'` : "activa";
     return { reply: `No hay ninguna orden abierta ${labelMsg}.` };
@@ -327,7 +327,7 @@ async function actBill(state: State, config: Config): Promise<Partial<State>> {
   if (!billClosesOrder) return { reply: bill };
 
   await closeOrder(db, order.id);
-  if ((await getActiveOrder(db, phone)) === order.id) await clearActiveOrder(db, phone);
+  if ((await getActiveOrder(db, waiterId)) === order.id) await clearActiveOrder(db, waiterId);
   return { reply: bill };
 }
 
@@ -348,17 +348,17 @@ async function extractPaid(state: State, config: Config) {
 /** Cierra la orden: la mesa queda lista para reciclarse. */
 async function actPaid(state: State, config: Config): Promise<Partial<State>> {
   const { db } = deps(config);
-  const phone = state.chatId;
+  const waiterId = state.chatId;
   const label = state.extractedPaid!.label;
 
-  const order = await resolveOrder(db, phone, label);
+  const order = await resolveOrder(db, waiterId, label);
   if (!order) {
     const labelMsg = label ? `'${normalizeLabel(label)}'` : "activa";
     return { reply: `No hay ninguna orden abierta ${labelMsg}.` };
   }
 
   await closeOrder(db, order.id);
-  if ((await getActiveOrder(db, phone)) === order.id) await clearActiveOrder(db, phone);
+  if ((await getActiveOrder(db, waiterId)) === order.id) await clearActiveOrder(db, waiterId);
   return { reply: `Listo, la orden '${order.label}' quedó pagada y cerrada.` };
 }
 

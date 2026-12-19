@@ -3,7 +3,8 @@ import type { Cocina } from "./cocina";
 export interface Env {
   DB: D1Database;
   COCINA: DurableObjectNamespace<Cocina>;
-  ADMIN_PHONE: string;
+  // Secreto con el que la dueña se da a conocer con el bot la primera vez (12 caracteres o más).
+  ADMIN_CODE?: string;
   // Modelo del cerebro: deepseek-flash | gpt-5.4-mini | gemini-3.8-flash. El prefijo elige el proveedor.
   TEXT_MODEL?: string;
   // Modelo de voz a texto: gpt-transcribe | gemini-3.8-flash.

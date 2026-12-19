@@ -30,8 +30,8 @@ desplegado.
 Pruebas en `test/review2.test.ts`.
 
 - Un mesero dado de alta con 10 dígitos ("81 1234 5678") se guardaba sin el
-  +52 y Telegram nunca lo reconocía. Ahora se guarda con +52, y un número
-  incompleto o vacío se rechaza.
+  +52 y Telegram nunca lo reconocía. (Ya no aplica: después se cambió el alta
+  a nombre + código de invitación, sin teléfonos.)
 - LangChain reintentaba 6 veces con espera creciente. Ahora reintenta una vez,
   cada llamada al modelo tiene tope de 15 s y la voz y la descarga de Telegram
   de 20 s.
@@ -48,9 +48,9 @@ Pruebas en `test/review2.test.ts`.
 
 ## Para decidir
 
-- **La dueña no puede tomar órdenes.** Su número solo va al cerebro del admin.
-  Si también mesea, necesita otro número, o hay que dejar que el admin también
-  ordene.
+- **La dueña no puede tomar órdenes.** Su cuenta de Telegram solo va al
+  cerebro del admin. Si también mesea, necesita darse de alta como mesera con
+  otra cuenta de Telegram, o hay que dejar que el admin también ordene.
 - **No se puede cancelar una orden.** Solo se cierra con "ya pagó", así que una
   orden equivocada entra al corte. Una orden vaciada con "quita" y luego
   "pagada" cuenta como una orden de $0.
@@ -64,6 +64,18 @@ Pruebas en `test/review2.test.ts`.
   olvidan" si no llegan a 5.
 - **Las tablas `turns` y `login_attempts` crecen para siempre.** Caben de
   sobra en 5 GB, pero se podría borrar lo viejo de vez en cuando.
+
+## Riesgos del alta con código
+
+- **Si alguien más conoce `ADMIN_CODE`**, puede volverse la dueña y sacar a
+  la de verdad. Ella recupera el control cambiando el secreto
+  (`wrangler secret put ADMIN_CODE`) y escribiéndolo otra vez. Por eso no se
+  acepta uno de menos de 12 caracteres.
+- **Adivinar un código de invitación**: son 8 dígitos y cada cuenta de
+  Telegram tiene 5 intentos cada 15 minutos. Con una sola invitación vigente,
+  la probabilidad de atinarle es de 5 en 100 millones por cuenta cada 15
+  minutos; alguien con muchas cuentas tendría más oportunidades, pero sigue
+  siendo muy bajo.
 
 ## Riesgos que hay que medir desplegado
 

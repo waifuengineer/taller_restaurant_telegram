@@ -70,27 +70,27 @@ npm run db:local                    # crea las tablas en el SQLite local
 npm run dev                         # http://localhost:8787
 ```
 
-En `wrangler.toml` cambia `ADMIN_PHONE` por el número de la dueña, como lo
-manda Telegram: `+52` y los 10 dígitos, sin el `1`.
+En `.env` pon `ADMIN_CODE`: un secreto de 12 caracteres o más (por ejemplo
+`openssl rand -hex 8`). Con él la dueña se da a conocer con el bot.
 
 Con `npm run dev` corriendo, habla con el cerebro sin Telegram:
 
 ```bash
 # Como admin: dar de alta un producto con precio, cambiarlo y dar de alta un mesero
-npm run chat -- +528100000000 "da de alta el taco de asada a 18"
-npm run chat -- +528100000000 "el taco de asada ahora a 20"
-npm run chat -- +528100000000 "corte de hoy"
-npm run chat -- +528100000000 "da de alta al mesero +528111111111"
+npm run chat -- dueña "da de alta el taco de asada a 18"
+npm run chat -- dueña "el taco de asada ahora a 20"
+npm run chat -- dueña "corte de hoy"
+npm run chat -- dueña "da de alta a Juan"
 
-# Como mesero, en modo REPL
-npm run chat -- +528111111111
+# Como el mesero Juan, en modo REPL
+npm run chat -- Juan
 > mesa 1, 2 de asada sin cebolla
 > la cuenta de la mesa 1
 > ya pagó la mesa 1
 ```
 
 El tablero está en http://localhost:8787. El código del día lo da el bot con
-`/codigo`; en local sale con `npm run chat -- +528100000000 /codigo`.
+`/codigo`; en local sale con `npm run chat -- dueña /codigo`.
 
 ### Pruebas
 
@@ -132,8 +132,18 @@ daría el modelo, y la voz usa una transcripción simulada.
      -d secret_token=<TELEGRAM_WEBHOOK_SECRET>
    ```
 
-La primera vez que alguien le escribe al bot, el bot le pide compartir su
-número con un botón. Así sabe quién es la dueña y quién es mesero.
+Nadie se identifica por teléfono (Telegram no lo da). Así entra cada quien:
+
+- **La dueña** le escribe al bot su `ADMIN_CODE` una vez. Si cambia de
+  teléfono, lo escribe desde el nuevo y el anterior deja de ser la dueña.
+- **Un mesero**: la dueña le dice al bot "da de alta a Juan" y el bot le da un
+  código de 8 dígitos. Juan se lo escribe al bot y su Telegram queda ligado.
+  El código sirve una vez y vence en 72 horas; si se pierde, "código nuevo
+  para Juan" da otro y el anterior deja de servir. "Da de baja a Juan" lo
+  quita y "¿quiénes son mis meseros?" los lista.
+- **Cualquier otra cuenta**: la primera vez el bot le pide el código; después
+  ya no le contesta hasta que mande uno. 5 códigos equivocados la bloquean 15
+  minutos.
 
 ### Respaldo
 
@@ -145,7 +155,6 @@ npx wrangler d1 export taqueria --remote --output respaldo.sql
 
 | Nombre | Dónde | Descripción |
 |---|---|---|
-| `ADMIN_PHONE` | `wrangler.toml` | Número de la dueña (`+5281…`) |
 | `TEXT_MODEL` | `wrangler.toml` | `deepseek-flash` (default), `gpt-5.4-mini` o `gemini-3.8-flash` |
 | `STT_MODEL` | `wrangler.toml` | `gpt-transcribe` (default) o `gemini-3.8-flash` |
 | `BILL_CLOSES_ORDER` | `wrangler.toml` | `"true"` hace que pedir la cuenta cierre la orden; por defecto `"false"` y se cierra con "ya pagó la mesa X" |
@@ -153,6 +162,7 @@ npx wrangler d1 export taqueria --remote --output respaldo.sql
 | `DEEPSEEK_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY` | secreto | Solo las de los modelos que uses |
 | `TELEGRAM_BOT_TOKEN` | secreto | Para bajar las notas de voz |
 | `TELEGRAM_WEBHOOK_SECRET` | secreto | Lo que Telegram manda en el header secreto del webhook |
+| `ADMIN_CODE` | secreto | Con él la dueña se da a conocer con el bot; 12 caracteres o más |
 | `CODE_SECRET` | secreto | Semilla del código del día del tablero |
 | `DEV_CHAT` | solo `.env` local | `1` habilita `npm run chat` |
 

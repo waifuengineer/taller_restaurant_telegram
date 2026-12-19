@@ -9,13 +9,32 @@ escribe el comando en lenguaje natural y el bot lo ejecuta.
 ## Dar de alta un mesero
 
 ```gherkin
-Feature: Dar de alta un mesero
+Feature: Dar de alta un mesero con código de invitación
 
-  Scenario: La dueña registra un número nuevo
-    Given el número "+52 1 555-000-0001" no está registrado
-    When la dueña escribe "agrega al mesero +52 1 555-000-0001"
-    Then el bot confirma el alta
-         y a partir de ese momento ese número puede tomar órdenes
+  Scenario: La dueña da de alta a un mesero por nombre
+    Given no hay ningún mesero que se llame "Juan"
+    When la dueña escribe "da de alta a Juan"
+    Then el bot le da un código de 8 dígitos para pasárselo a Juan,
+         que sirve una sola vez y vence en 72 horas
+
+  Scenario: El mesero entra con su código
+    Given la dueña le pasó a Juan su código
+    When Juan le escribe al bot por primera vez
+    Then el bot le pide el código
+    When Juan escribe el código
+    Then el bot le dice "Listo, Juan, ya te reconozco"
+         y desde ahí puede tomar órdenes
+
+  Scenario: Se le perdió el código o cambió de teléfono
+    Given Juan está dado de alta
+    When la dueña escribe "código nuevo para Juan"
+    Then el bot le da otro código y el anterior ya no sirve
+         y cuando Juan lo usa desde su teléfono nuevo, el viejo deja de ser Juan
+
+  Scenario: Ya hay un mesero con ese nombre
+    Given Juan ya está dado de alta
+    When la dueña escribe "da de alta a Juan"
+    Then el bot avisa que ya existe y le sugiere pedir un código nuevo
 ```
 
 ## Dar de baja un mesero
@@ -23,23 +42,53 @@ Feature: Dar de alta un mesero
 ```gherkin
 Feature: Dar de baja un mesero
 
-  Scenario: La dueña quita a un mesero registrado
-    Given el número "+521555000001" está registrado como mesero
-    When la dueña escribe "quita al mesero +521555000001"
+  Scenario: La dueña quita a un mesero por nombre
+    Given Juan está dado de alta
+    When la dueña escribe "da de baja a Juan"
     Then el bot confirma la baja
-         y ese número ya no puede tomar órdenes
+         y el bot ya no le contesta a Juan
 ```
 
-## Número no registrado intenta ordenar
+## Ver los meseros
 
 ```gherkin
-Feature: Número no registrado intenta ordenar
+Feature: Ver los meseros
 
-  Scenario: Llega un mensaje de un número desconocido
-    Given el número "+521999000000" no está registrado como mesero ni es el de la dueña
-    When ese número manda cualquier mensaje al bot
-    Then el bot responde "Este número no está dado de alta. Pídele al admin que te registre."
+  Scenario: La dueña pregunta quiénes son sus meseros
+    When la dueña escribe "¿quiénes son mis meseros?"
+    Then el bot los lista y marca quién todavía no entra con su código
+         o tiene el código vencido
+```
+
+## Alguien sin alta le escribe al bot
+
+```gherkin
+Feature: Cuenta desconocida
+
+  Scenario: Primera vez
+    Given la cuenta de Telegram no es de la dueña ni de ningún mesero
+    When manda cualquier mensaje al bot
+    Then el bot le pide el código que le dio la dueña
          y no pasa a ningún cerebro de IA
+
+  Scenario: Después de pedirle el código
+    When manda algo que no es un código
+    Then el bot no contesta
+
+  Scenario: Códigos equivocados
+    When manda 5 códigos equivocados
+    Then el bot la bloquea 15 minutos, aunque luego mande el bueno
+```
+
+## La dueña se da a conocer
+
+```gherkin
+Feature: La dueña entra con su secreto
+
+  Scenario: Primera vez o teléfono nuevo
+    When la dueña le escribe al bot el secreto ADMIN_CODE
+    Then el bot la reconoce como la dueña
+         y si antes entró desde otro teléfono, ese deja de ser la dueña
 ```
 
 ## Dar de alta un producto

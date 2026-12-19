@@ -1,26 +1,16 @@
 import { Annotation, END, START, StateGraph, type LangGraphRunnableConfig } from "@langchain/langgraph";
 import { z } from "zod";
-import {
-  addProduct,
-  addWaiter,
-  findProduct,
-  formatPrice,
-  isFullPhone,
-  listProducts,
-  normalizePhone,
-  removeWaiter,
-  setPrice,
-  toCents,
-} from "../services/catalog";
+import { addProduct, findProduct, formatPrice, listProducts, setPrice, toCents } from "../services/catalog";
 import { buildReport, businessDate, reportText } from "../services/report";
-import { weekday } from "../time";
+import { addWaiter, formatCode, type Invite, listWaiters, newInvite, removeWaiter } from "../services/staff";
+import { localMoment, weekday } from "../time";
 import { ask, deps, orNull } from "./shared";
 
 export const AdminState = Annotation.Root({
   chatId: Annotation<string>,
   message: Annotation<string>,
   intent: Annotation<string | null>,
-  extractedWaiter: Annotation<{ phone: string } | null>,
+  extractedWaiter: Annotation<{ name: string } | null>,
   extractedProduct: Annotation<{ name: string; details: string | null; price: number | null } | null>,
   extractedPrice: Annotation<{ product_id: string | null; requested: string; price: number } | null>,
   extractedReport: Annotation<{ date: string | null } | null>,
@@ -32,8 +22,10 @@ type Config = LangGraphRunnableConfig;
 // ─── Clasificar ──────────────────────────────────────────────────────────────
 
 const CLASSIFY_SYSTEM = `Eres el asistente del administrador de un taquero. Clasifica el mensaje en una de estas categorías:
-- "add_waiter": quiere dar de alta a un mesero
+- "add_waiter": quiere dar de alta a un mesero nuevo
+- "new_code": quiere un código nuevo para un mesero que ya existe (se le perdió, cambió de teléfono, se le venció)
 - "remove_waiter": quiere dar de baja a un mesero
+- "list_waiters": pregunta quiénes son sus meseros
 - "add_product": quiere agregar un producto nuevo al menú (puede traer su precio)
 - "set_price": quiere ponerle o cambiarle el precio a un producto que ya está en el menú
 - "report": pide el corte de caja o cuánto se vendió en un día
@@ -42,7 +34,7 @@ const CLASSIFY_SYSTEM = `Eres el asistente del administrador de un taquero. Clas
 Responde solo con la categoría exacta.`;
 
 export const ClassifySchema = z.object({
-  intent: z.enum(["add_waiter", "remove_waiter", "add_product", "set_price", "report", "other"]),
+  intent: z.enum(["add_waiter", "new_code", "remove_waiter", "list_waiters", "add_product", "set_price", "report", "other"]),
 });
 
 async function classify(state: State, config: Config) {
@@ -55,52 +47,73 @@ async function classify(state: State, config: Config) {
 
 // ─── Meseros ─────────────────────────────────────────────────────────────────
 
-const EXTRACT_ADD_WAITER_SYSTEM = `Extrae el número de teléfono del mesero que el administrador quiere dar de alta.
-Devuelve el número exactamente como aparece en el mensaje (con el signo + si lo tiene).`;
-
-const EXTRACT_REMOVE_WAITER_SYSTEM = `Extrae el número de teléfono del mesero que el administrador quiere dar de baja.
-Devuelve el número exactamente como aparece en el mensaje (con el signo + si lo tiene).`;
+const EXTRACT_WAITER_SYSTEM = `Extrae el nombre del mesero del mensaje del administrador, tal como lo escribió
+("da de alta a Juan" → "Juan", "código nuevo para la Güera" → "Güera"). Sin "el", "la" ni "mesero".`;
 
 export const WaiterSchema = z.object({
-  phone: z.string().describe("Número de teléfono del mesero"),
+  name: z.string().describe("Nombre del mesero"),
 });
 
-async function extractAddWaiter(state: State, config: Config) {
+async function extractWaiter(state: State, config: Config) {
   const { model } = deps(config);
   const result = await ask<z.infer<typeof WaiterSchema>>(
-    model, "admin_add_waiter", WaiterSchema, EXTRACT_ADD_WAITER_SYSTEM, state.message,
+    model, "admin_waiter", WaiterSchema, EXTRACT_WAITER_SYSTEM, state.message,
   );
-  return { extractedWaiter: result };
+  return { extractedWaiter: { name: result.name.trim() } };
 }
 
-const BAD_PHONE = "No entendí el número. Dímelo con sus 10 dígitos, por ejemplo \"81 1234 5678\".";
+const NO_NAME = "¿Cómo se llama el mesero?";
+
+function inviteText(invite: Invite): string {
+  return (
+    `Pásale a ${invite.name} este código: ${formatCode(invite.code)}\n` +
+    `Que se lo escriba al bot de Telegram. Sirve una sola vez y vence el ${localMoment(invite.expiresAt)}.`
+  );
+}
 
 async function actAddWaiter(state: State, config: Config) {
   const { db } = deps(config);
-  const phone = normalizePhone(state.extractedWaiter!.phone);
-  if (!isFullPhone(phone)) return { reply: BAD_PHONE };
-  try {
-    await addWaiter(db, phone);
-    return { reply: `Mesero ${phone} dado de alta correctamente.` };
-  } catch {
-    return { reply: `El mesero ${phone} ya está registrado.` };
+  const name = state.extractedWaiter!.name;
+  if (!name) return { reply: NO_NAME };
+  const invite = await addWaiter(db, name);
+  if (!invite) {
+    return { reply: `Ya hay un mesero que se llama ${name}. Si se le perdió el código, dime "código nuevo para ${name}".` };
   }
+  return { reply: `Listo, di de alta a ${invite.name}.\n${inviteText(invite)}` };
 }
 
-async function extractRemoveWaiter(state: State, config: Config) {
-  const { model } = deps(config);
-  const result = await ask<z.infer<typeof WaiterSchema>>(
-    model, "admin_remove_waiter", WaiterSchema, EXTRACT_REMOVE_WAITER_SYSTEM, state.message,
-  );
-  return { extractedWaiter: result };
+async function actNewCode(state: State, config: Config) {
+  const { db } = deps(config);
+  const name = state.extractedWaiter!.name;
+  if (!name) return { reply: NO_NAME };
+  const invite = await newInvite(db, name);
+  if (!invite) return { reply: `No encontré al mesero ${name}.` };
+  return {
+    reply:
+      `Código nuevo para ${invite.name}; el anterior ya no sirve. Su Telegram de ahora sigue ` +
+      `funcionando hasta que use este código.\n${inviteText(invite)}`,
+  };
 }
 
 async function actRemoveWaiter(state: State, config: Config) {
   const { db } = deps(config);
-  const phone = normalizePhone(state.extractedWaiter!.phone);
-  if (!isFullPhone(phone)) return { reply: BAD_PHONE };
-  const removed = await removeWaiter(db, phone);
-  return { reply: removed ? `Mesero ${phone} dado de baja.` : `No encontré al mesero ${phone}.` };
+  const name = state.extractedWaiter!.name;
+  if (!name) return { reply: NO_NAME };
+  const removed = await removeWaiter(db, name);
+  return { reply: removed ? `Mesero ${removed} dado de baja. El bot ya no le contesta.` : `No encontré al mesero ${name}.` };
+}
+
+async function actListWaiters(_state: State, config: Config) {
+  const { db } = deps(config);
+  const waiters = await listWaiters(db);
+  if (waiters.length === 0) return { reply: "No tienes meseros dados de alta. Dime \"da de alta a Juan\"." };
+  const now = Date.now();
+  const lines = waiters.map((w) => {
+    if (w.telegram_id !== null) return `- ${w.name}`;
+    if (w.invite_expires_at !== null && w.invite_expires_at > now) return `- ${w.name} (todavía no entra con su código)`;
+    return `- ${w.name} (su código venció; pídeme uno nuevo)`;
+  });
+  return { reply: `Tus meseros:\n${lines.join("\n")}` };
 }
 
 // ─── Alta de producto ────────────────────────────────────────────────────────
@@ -225,15 +238,17 @@ async function actReport(state: State, config: Config) {
 async function actOther() {
   return {
     reply:
-      "No entendí tu mensaje. Puedes dar de alta o de baja meseros, agregar productos al menú, cambiarles el precio o pedir el corte de caja.",
+      "No entendí tu mensaje. Puedes dar de alta o de baja meseros, pedir un código nuevo para uno, ver tus meseros, agregar productos al menú, cambiarles el precio o pedir el corte de caja.",
   };
 }
 
 // ─── Grafo ───────────────────────────────────────────────────────────────────
 
 function routeIntent(state: State): string {
-  if (state.intent === "add_waiter") return "extract_add_waiter";
-  if (state.intent === "remove_waiter") return "extract_remove_waiter";
+  if (state.intent === "add_waiter" || state.intent === "new_code" || state.intent === "remove_waiter") {
+    return "extract_waiter";
+  }
+  if (state.intent === "list_waiters") return "act_list_waiters";
   if (state.intent === "add_product") return "extract_add_product";
   if (state.intent === "set_price") return "extract_price";
   if (state.intent === "report") return "extract_report";
@@ -243,10 +258,11 @@ function routeIntent(state: State): string {
 // Se compila una sola vez, al cargar el Worker.
 export const adminGraph = new StateGraph(AdminState)
   .addNode("classify", classify)
-  .addNode("extract_add_waiter", extractAddWaiter)
+  .addNode("extract_waiter", extractWaiter)
   .addNode("act_add_waiter", actAddWaiter)
-  .addNode("extract_remove_waiter", extractRemoveWaiter)
+  .addNode("act_new_code", actNewCode)
   .addNode("act_remove_waiter", actRemoveWaiter)
+  .addNode("act_list_waiters", actListWaiters)
   .addNode("extract_add_product", extractAddProduct)
   .addNode("act_add_product", actAddProduct)
   .addNode("extract_price", extractPrice)
@@ -256,8 +272,8 @@ export const adminGraph = new StateGraph(AdminState)
   .addNode("act_other", actOther)
   .addEdge(START, "classify")
   .addConditionalEdges("classify", routeIntent, [
-    "extract_add_waiter",
-    "extract_remove_waiter",
+    "extract_waiter",
+    "act_list_waiters",
     "extract_add_product",
     "extract_price",
     "extract_report",
@@ -265,12 +281,17 @@ export const adminGraph = new StateGraph(AdminState)
   ])
   .addEdge("extract_report", "act_report")
   .addEdge("act_report", END)
-  .addEdge("extract_add_waiter", "act_add_waiter")
-  .addEdge("extract_remove_waiter", "act_remove_waiter")
+  .addConditionalEdges("extract_waiter", (state: State) => {
+    if (state.intent === "add_waiter") return "act_add_waiter";
+    if (state.intent === "new_code") return "act_new_code";
+    return "act_remove_waiter";
+  }, ["act_add_waiter", "act_new_code", "act_remove_waiter"])
   .addEdge("extract_add_product", "act_add_product")
   .addEdge("extract_price", "act_set_price")
   .addEdge("act_add_waiter", END)
+  .addEdge("act_new_code", END)
   .addEdge("act_remove_waiter", END)
+  .addEdge("act_list_waiters", END)
   .addEdge("act_add_product", END)
   .addEdge("act_set_price", END)
   .addEdge("act_other", END)

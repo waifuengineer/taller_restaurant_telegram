@@ -51,3 +51,18 @@ export function weekday(date: string): string {
   const [y, m, d] = date.split("-").map(Number);
   return new Intl.DateTimeFormat("es-MX", { weekday: "long", timeZone: "UTC" }).format(Date.UTC(y, m - 1, d));
 }
+
+/** Un momento en hora de Monterrey: "martes 22 de diciembre a las 2:37 a.m.". */
+export function localMoment(ms: number): string {
+  const parts = new Intl.DateTimeFormat("es-MX", {
+    timeZone: TIME_ZONE,
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    hour: "numeric",
+    minute: "2-digit",
+  }).formatToParts(ms);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  const ampm = get("dayPeriod");
+  return `${get("weekday")} ${get("day")} de ${get("month")} a las ${get("hour")}:${get("minute")}${ampm ? " " + ampm : ""}`;
+}

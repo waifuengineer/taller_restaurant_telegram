@@ -33,23 +33,24 @@ El catálogo es el contrato entre el mesero y el sistema: si un producto no
 está aquí, no se puede ordenar. Los meseros no administran el catálogo; eso es
 responsabilidad de la dueña (ver [features/admin.md](features/admin.md)).
 
-### `waiters` — meseros registrados
+### `waiters` — meseros
 
-Cada entrada es un número de teléfono normalizado que funciona como
-identificador primario. Solo los números en esta tabla pueden tomar órdenes;
-cualquier otro número recibe un rechazo inmediato sin llegar al cerebro de IA.
+Cada mesero tiene un id, un **nombre** (único, sin importar mayúsculas: con él
+la dueña lo da de baja o le pide un código nuevo) y, cuando ya entró, el **id
+de su cuenta de Telegram**. Mientras no entra tiene un **código de
+invitación** de 8 dígitos y la fecha en que vence (72 horas después de
+darlo). Al usarlo, el código se borra: sirve una sola vez. Nadie se
+identifica por teléfono, porque Telegram no lo da.
 
-La normalización conserva el signo `+` y solo los dígitos. Los celulares de
-México se guardan sin el `1` viejo ("+52 1 81 1234 5678" se guarda como
-"+528112345678"), porque así manda Telegram los números. Se registra también
-la fecha de alta.
+### `admins` — la cuenta de la dueña
 
-### `telegram_users` — quién es quién en Telegram
+El id de Telegram de la dueña. Hay una sola fila: cuando ella escribe el
+secreto `ADMIN_CODE` desde otro teléfono, la fila se reemplaza.
 
-Telegram no le da al bot el número de teléfono, solo un id de usuario. La
-primera vez, el bot pide compartir el contacto; si el contacto es del mismo
-usuario que lo manda, se guarda aquí la relación id de Telegram → teléfono.
-De ahí en adelante el sistema trabaja con teléfonos, como antes.
+### `telegram_strangers` — cuentas a las que ya se les pidió el código
+
+Para pedirle el código a una cuenta desconocida una sola vez y después no
+contestarle hasta que mande uno. Se borra cuando entra.
 
 ### `orders` — órdenes
 
@@ -60,7 +61,7 @@ Es el corazón del sistema: la cuenta de una mesa. Cada orden tiene:
   7"). Se normaliza a minúsculas con espacios colapsados. Las claves son
   **reutilizables**: una vez cerrada una orden, la misma clave puede usarse para
   una orden nueva.
-- **Teléfono del mesero** que la abrió.
+- **Id del mesero** que la abrió.
 - **Estado**: abierta o cerrada. Una orden cerrada es definitiva — no se
   reabre.
 - **Fechas** de creación y de cierre. La de cierre es la del cobro: el corte de

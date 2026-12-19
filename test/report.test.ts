@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { handleMessage } from "../src/brain";
 import { addProduct, formatPrice } from "../src/services/catalog";
 import { businessDate, businessDayRange, longDate } from "../src/services/report";
-import { ADMIN, env, fakeModel, seed, WAITER } from "./helpers";
+import { ADMIN, env, fakeModel, seed, WAITER, AS_WAITER } from "./helpers";
 
 afterEach(() => vi.useRealTimers());
 
@@ -13,7 +13,7 @@ function at(isoUtc: string) {
 }
 
 async function order(label: string, items: [string, number][]) {
-  await handleMessage(env, WAITER, `${label} ...`, fakeModel({
+  await handleMessage(env, AS_WAITER, `${label} ...`, fakeModel({
     mesero_classify: { intent: "order" },
     mesero_order: {
       label,
@@ -23,7 +23,7 @@ async function order(label: string, items: [string, number][]) {
 }
 
 async function pay(label: string) {
-  await handleMessage(env, WAITER, `ya pagó ${label}`, fakeModel({
+  await handleMessage(env, AS_WAITER, `ya pagó ${label}`, fakeModel({
     mesero_classify: { intent: "paid" },
     mesero_paid: { label },
   }));
@@ -149,7 +149,7 @@ describe("corte de caja", () => {
 
   it("solo la dueña puede pedir el corte", async () => {
     await seed();
-    const { reply } = await handleMessage(env, WAITER, "corte de hoy", fakeModel({ mesero_classify: { intent: "other" } }));
+    const { reply } = await handleMessage(env, AS_WAITER, "corte de hoy", fakeModel({ mesero_classify: { intent: "other" } }));
     expect(reply).toContain("No entendí tu mensaje");
   });
 });

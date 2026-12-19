@@ -4,6 +4,7 @@ import { checkCode, clearFailures, dailyCode, hasSession, registerAttempt, sessi
 import { handleMessage } from "./brain";
 import { cocinaStub } from "./cocina";
 import type { Env } from "./env";
+import { findWaiter, type Who } from "./services/staff";
 import { notifyDispatched, notifyFullBoard, notifyGone, notifyKitchen } from "./kitchen";
 import { dispatchTicket, undoDispatch } from "./services/tickets";
 import { handleTelegram, type TelegramDeps } from "./telegram";
@@ -74,9 +75,18 @@ export async function handleRequest(request: Request, env: Env, deps: Deps = {})
 
   // Solo para desarrollo: hablar con el cerebro sin Telegram (npm run chat).
   if (method === "POST" && pathname === "/dev/chat" && env.DEV_CHAT === "1") {
-    const { phone, text } = (await request.json()) as { phone: string; text: string };
+    // `as` es "dueña" o el nombre de un mesero ya dado de alta.
+    const { as, text } = (await request.json()) as { as: string; text: string };
     if (text.trim() === "/codigo") return Response.json({ reply: await dailyCode(env.CODE_SECRET, businessDate(startHour)) });
-    const { reply, kitchen } = await handleMessage(env, phone, text, deps.model);
+    let who: Who;
+    if (as === "dueña") {
+      who = { role: "admin", id: "admin-dev", name: "dueña" };
+    } else {
+      const waiter = await findWaiter(env.DB, as);
+      if (!waiter) return Response.json({ reply: `No hay un mesero que se llame ${as}. Dalo de alta como la dueña.` });
+      who = { role: "mesero", id: waiter.id, name: waiter.name };
+    }
+    const { reply, kitchen } = await handleMessage(env, who, text, deps.model);
     await notifyKitchen(env, kitchen);
     return Response.json({ reply });
   }

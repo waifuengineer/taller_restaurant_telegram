@@ -1,10 +1,22 @@
 import { env as testEnv } from "cloudflare:test";
 import type { Env, Model } from "../src/env";
-import { addProduct, addWaiter } from "../src/services/catalog";
+import { addProduct } from "../src/services/catalog";
+import type { Who } from "../src/services/staff";
 
 export const env = testEnv as unknown as Env;
-export const ADMIN = "+528100000000";
-export const WAITER = "+528111111111";
+/** El mesero de prueba: WAITER es su id (con él se guardan sus órdenes y su contexto). */
+export const WAITER = "mesero-juan";
+export const AS_WAITER: Who = { role: "mesero", id: WAITER, name: "Juan" };
+export const ADMIN: Who = { role: "admin", id: "admin-100", name: "dueña" };
+
+/** Liga una cuenta de Telegram: como la dueña, o como el mesero de prueba (que debe existir: seed()). */
+export async function linkTelegram(telegramId: number, as: "admin" | "mesero"): Promise<void> {
+  if (as === "admin") {
+    await env.DB.prepare("INSERT INTO admins (telegram_id, created_at) VALUES (?, ?)").bind(telegramId, Date.now()).run();
+  } else {
+    await env.DB.prepare("UPDATE waiters SET telegram_id = ? WHERE id = ?").bind(telegramId, WAITER).run();
+  }
+}
 
 type Answer = unknown | ((human: string) => unknown);
 
@@ -41,7 +53,7 @@ export const PRICES: Record<string, number> = {
 
 /** Catálogo con precios y un mesero de prueba. Regresa los ids de los productos por nombre. */
 export async function seed(): Promise<Record<string, string>> {
-  await addWaiter(env.DB, WAITER);
+  await env.DB.prepare("INSERT INTO waiters (id, name, created_at) VALUES (?, 'Juan', ?)").bind(WAITER, Date.now()).run();
   const ids: Record<string, string> = {};
   for (const [name, cents] of Object.entries(PRICES)) {
     ids[name] = (await addProduct(env.DB, name, null, cents)).id;

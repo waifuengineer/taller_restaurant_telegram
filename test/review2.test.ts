@@ -6,7 +6,6 @@ import { handleRequest } from "../src/app";
 import { handleMessage } from "../src/brain";
 import { createModel } from "../src/brain/model";
 import { ask, MODEL_TIMEOUT_MS } from "../src/brain/shared";
-import { normalizePhone } from "../src/services/catalog";
 import { Cocina, cocinaStub, SESSION_EXPIRED } from "../src/cocina";
 import type { Env, Model } from "../src/env";
 import { appendItems, closeOrder, openOrder, type OrderItem } from "../src/services/orders";
@@ -53,26 +52,6 @@ async function newOrder(label = "mesa 1") {
   const item: OrderItem = { product_id: ids["taco de asada"], product_name: "taco de asada", details: null };
   return { item, ...(await openOrder(env.DB, label, WAITER, [item])) };
 }
-
-describe("alta de meseros", () => {
-  const addWaiter = (phone: string) =>
-    fakeModel({ admin_classify: { intent: "add_waiter" }, admin_add_waiter: { phone } });
-
-  it("un número de 10 dígitos se guarda con +52, como lo manda Telegram", async () => {
-    expect(normalizePhone("81 1234 5678")).toBe("+528112345678");
-    const { reply } = await handleMessage(env, ADMIN, "da de alta al 81 1234 5678", addWaiter("81 1234 5678"));
-    expect(reply).toBe("Mesero +528112345678 dado de alta correctamente.");
-    expect(await count("waiters", "phone = ?", "+528112345678")).toBe(1);
-  });
-
-  it("un número incompleto o vacío no da de alta a nadie", async () => {
-    for (const phone of ["", "1234"]) {
-      const { reply } = await handleMessage(env, ADMIN, "da de alta al mesero", addWaiter(phone));
-      expect(reply).toMatch(/No entendí el número/);
-    }
-    expect(await count("waiters", "phone NOT IN (?)", WAITER)).toBe(0);
-  });
-});
 
 describe("hora de inicio de la jornada", () => {
   it("vacía o con espacios cuenta como sin poner: 6 AM, no medianoche", () => {

@@ -53,7 +53,7 @@ export const PRICES: Record<string, number> = {
 
 /** Catálogo con precios y un mesero de prueba. Regresa los ids de los productos por nombre. */
 export async function seed(): Promise<Record<string, string>> {
-  await env.DB.prepare("INSERT INTO waiters (id, name, created_at) VALUES (?, 'Juan', ?)").bind(WAITER, Date.now()).run();
+  await env.DB.prepare("INSERT INTO waiters (id, name, name_key, created_at) VALUES (?, 'Juan', 'juan', ?)").bind(WAITER, Date.now()).run();
   const ids: Record<string, string> = {};
   for (const [name, cents] of Object.entries(PRICES)) {
     ids[name] = (await addProduct(env.DB, name, null, cents)).id;

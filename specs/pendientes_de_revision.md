@@ -46,6 +46,23 @@ Pruebas en `test/review2.test.ts`.
   después de las 6 AM. Ahora se cierra en el primer aviso de la jornada nueva.
 - Faltaba la prueba de "no se cuelan platillos a una orden recién cobrada".
 
+## Corregido en el tercer repaso
+
+Pruebas en `test/review3.test.ts`. No salió nada grave en el alta por código.
+
+- "Ángel" y "ángel" eran dos meseros distintos (`COLLATE NOCASE` solo ignora
+  mayúsculas sin acento). Ahora el nombre se compara sin mayúsculas ni
+  acentos (migración 0005).
+- Si una cuenta ya dada de alta escribía `ADMIN_CODE`, el secreto se mandaba
+  al modelo y quedaba guardado en `turns`. Ahora se contesta sin pasar por el
+  cerebro.
+- Si el mesero pegaba el mensaje entero de la dueña o escribía "mi código es
+  …", el bot se quedaba callado. Ahora encuentra el código dentro del texto.
+- Con `TELEGRAM_WEBHOOK_SECRET` vacío, un header vacío pasaba.
+- Si fallaba guardar el contexto del mesero después de guardar la orden, el
+  mesero recibía "inténtalo de nuevo" (y la duplicaba) y la tablet no se
+  enteraba.
+
 ## Para decidir
 
 - **La dueña no puede tomar órdenes.** Su cuenta de Telegram solo va al
@@ -76,6 +93,12 @@ Pruebas en `test/review2.test.ts`.
   la probabilidad de atinarle es de 5 en 100 millones por cuenta cada 15
   minutos; alguien con muchas cuentas tendría más oportunidades, pero sigue
   siendo muy bajo.
+
+- **La baja no cierra el tablero.** Un mesero dado de baja ya no puede usar
+  el bot, pero si pidió `/codigo` antes, ese código y su cookie siguen
+  abriendo el tablero hasta las 6 AM, y desde ahí puede tachar comandas. Para
+  cortarlo antes hay que cambiar `CODE_SECRET`. Si importa, se puede meter en
+  el código del día un contador que suba con cada baja.
 
 ## Riesgos que hay que medir desplegado
 

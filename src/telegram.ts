@@ -47,9 +47,13 @@ async function sameText(a: string, b: string): Promise<boolean> {
  * Alguien sin alta escribió. La primera vez se le pide el código; después solo se le
  * contesta si manda un código (el de la dueña o uno de invitación). A lo demás, silencio.
  */
-async function stranger(env: Env, chatId: number, telegramId: number, text: string | undefined): Promise<Response> {
+async function isAdminCode(env: Env, text: string): Promise<boolean> {
   const adminCode = env.ADMIN_CODE?.trim() ?? "";
-  if (text && adminCode.length >= MIN_ADMIN_CODE && (await sameText(text, adminCode))) {
+  return adminCode.length >= MIN_ADMIN_CODE && (await sameText(text, adminCode));
+}
+
+async function stranger(env: Env, chatId: number, telegramId: number, text: string | undefined): Promise<Response> {
+  if (text && (await isAdminCode(env, text))) {
     await setAdmin(env.DB, telegramId);
     await forgetStranger(env.DB, telegramId);
     return send(chatId, "Listo, ya te reconozco como la dueña. Si entras desde otro teléfono, esta cuenta deja de serlo.");
@@ -93,7 +97,9 @@ function defaultVoiceToText(env: Env): VoiceToText {
 }
 
 export async function handleTelegram(request: Request, env: Env, deps: TelegramDeps = {}): Promise<Response> {
-  if (request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.TELEGRAM_WEBHOOK_SECRET) {
+  // Sin secreto configurado no se acepta nada: un header vacío no debe bastar.
+  const secret = env.TELEGRAM_WEBHOOK_SECRET;
+  if (!secret || request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== secret) {
     return new Response("No autorizado", { status: 401 });
   }
   const update = (await request.json()) as { update_id: number; message?: TelegramMessage };
@@ -108,6 +114,15 @@ export async function handleTelegram(request: Request, env: Env, deps: TelegramD
   if (!who) {
     const raw = message.text?.trim();
     return stranger(env, chatId, telegramId, raw?.replace(/^(\/\w+)@\w+/, "$1"));
+  }
+
+  // El secreto de la dueña nunca pasa al modelo ni se guarda en los turnos.
+  if (message.text && (await isAdminCode(env, message.text.trim()))) {
+    if (who.role === "admin") return send(chatId, "Ya te reconozco como la dueña.");
+    return send(
+      chatId,
+      `Esta cuenta de Telegram es del mesero ${who.name}. Para entrar como dueña usa otra cuenta, o da de baja a ${who.name} y vuelve a escribirlo.`,
+    );
   }
 
   // Nota de voz: se transcribe y sigue el mismo camino que un mensaje escrito.

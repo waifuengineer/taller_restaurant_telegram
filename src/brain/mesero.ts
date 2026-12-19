@@ -92,13 +92,26 @@ function expandItems(resolved: [ExtractedItem, Product][]): OrderItem[] {
   return result;
 }
 
+/**
+ * Lo que se escribe del contexto del mesero DESPUÉS de guardar la orden. Si falla, solo se
+ * registra: la orden ya quedó y el mesero debe recibir su confirmación (si no, la reenvía y
+ * se duplica), y la tablet su aviso.
+ */
+async function afterSave(write: () => Promise<unknown>): Promise<void> {
+  try {
+    await write();
+  } catch (err) {
+    console.error("No se guardó el contexto del mesero", err);
+  }
+}
+
 /** Suma a la orden abierta con esa clave o la crea, y la deja en mano del mesero. */
 async function openOrAppend(db: D1Database, waiterId: string, label: string, items: OrderItem[]) {
   const existing = await findOpenOrder(db, label);
   const { order, changes } = existing
     ? await appendItems(db, existing.id, items)
     : await openOrder(db, label, waiterId, items);
-  await setActiveOrder(db, waiterId, order.id);
+  await afterSave(() => setActiveOrder(db, waiterId, order.id));
   return changes;
 }
 
@@ -204,7 +217,7 @@ async function actOrder(state: State, config: Config): Promise<Partial<State>> {
     const pending = (await getPendingItems(db, waiterId)) ?? [];
     const newItems = [...pending, ...expandItems(resolved)];
     const kitchen = await openOrAppend(db, waiterId, norm, newItems);
-    if (pending.length > 0) await clearPendingItems(db, waiterId);
+    if (pending.length > 0) await afterSave(() => clearPendingItems(db, waiterId));
     const extra = pending.length > 0 ? ` (incluye ${pending.length} que tenías anotado(s))` : "";
     return { reply: `Listo, agregué ${newItems.length} platillo(s) a la orden '${norm}'${extra}.`, kitchen };
   }
@@ -216,7 +229,7 @@ async function actOrder(state: State, config: Config): Promise<Partial<State>> {
     const active = activeId ? await getOrder(db, activeId) : null;
     if (active && active.status === "open") {
       const { changes } = await appendItems(db, active.id, newItems);
-      await setActiveOrder(db, waiterId, active.id);
+      await afterSave(() => setActiveOrder(db, waiterId, active.id));
       return { reply: `Listo, agregué ${newItems.length} platillo(s) a la orden '${active.label}'.`, kitchen: changes };
     }
     // Se suman a lo que ya esperaba su mesa, no lo reemplazan.
@@ -231,7 +244,7 @@ async function actOrder(state: State, config: Config): Promise<Partial<State>> {
     const pending = await getPendingItems(db, waiterId);
     if (pending && pending.length > 0) {
       const kitchen = await openOrAppend(db, waiterId, norm, pending);
-      await clearPendingItems(db, waiterId);
+      await afterSave(() => clearPendingItems(db, waiterId));
       return { reply: `Orden '${norm}' con ${pending.length} platillo(s) anotado(s).`, kitchen };
     }
     const existing = await findOpenOrder(db, norm);
@@ -327,7 +340,9 @@ async function actBill(state: State, config: Config): Promise<Partial<State>> {
   if (!billClosesOrder) return { reply: bill };
 
   await closeOrder(db, order.id);
-  if ((await getActiveOrder(db, waiterId)) === order.id) await clearActiveOrder(db, waiterId);
+  await afterSave(async () => {
+    if ((await getActiveOrder(db, waiterId)) === order.id) await clearActiveOrder(db, waiterId);
+  });
   return { reply: bill };
 }
 
@@ -358,7 +373,9 @@ async function actPaid(state: State, config: Config): Promise<Partial<State>> {
   }
 
   await closeOrder(db, order.id);
-  if ((await getActiveOrder(db, waiterId)) === order.id) await clearActiveOrder(db, waiterId);
+  await afterSave(async () => {
+    if ((await getActiveOrder(db, waiterId)) === order.id) await clearActiveOrder(db, waiterId);
+  });
   return { reply: `Listo, la orden '${order.label}' quedó pagada y cerrada.` };
 }
 

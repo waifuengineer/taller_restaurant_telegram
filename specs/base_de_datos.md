@@ -35,8 +35,9 @@ responsabilidad de la dueña (ver [features/admin.md](features/admin.md)).
 
 ### `waiters` — meseros
 
-Cada mesero tiene un id, un **nombre** (único, sin importar mayúsculas: con él
-la dueña lo da de baja o le pide un código nuevo) y, cuando ya entró, el **id
+Cada mesero tiene un id, un **nombre** (único sin importar mayúsculas ni
+acentos, gracias a `name_key`: "Ángel" y "angel" son el mismo; con él la
+dueña lo da de baja o le pide un código nuevo) y, cuando ya entró, el **id
 de su cuenta de Telegram**. Mientras no entra tiene un **código de
 invitación** de 8 dígitos y la fecha en que vence (72 horas después de
 darlo). Al usarlo, el código se borra: sirve una sola vez. Nadie se

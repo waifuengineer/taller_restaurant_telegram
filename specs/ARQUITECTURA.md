@@ -190,9 +190,13 @@ se identifica por teléfono; cada cuenta de Telegram se liga con un código:
   otro (el anterior deja de servir); al usarlo desde otro teléfono, ese
   teléfono reemplaza al viejo. La baja es por nombre.
 - **Cuenta desconocida:** la primera vez el bot le pide el código y anota que
-  ya se lo pidió; después solo contesta si el mensaje es un código. Cada
+  ya se lo pidió; después solo contesta si el mensaje trae un código (aunque
+  venga con más texto, como el mensaje que le reenvió la dueña). Cada
   código cuenta como intento antes de revisarlo: más de 5 bloquean esa cuenta
   15 minutos (misma tabla `login_attempts`, con llave `tg:<id>`).
+
+`ADMIN_CODE` escrito desde una cuenta ya dada de alta nunca llega al modelo ni
+se guarda en `turns`.
 
 El cerebro recibe quién habla ya resuelto (`dueña` o el id del mesero), así
 que nunca se gasta una llamada al modelo en alguien sin alta.

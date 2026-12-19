@@ -23,6 +23,11 @@ export function cleanName(raw: string): string {
   return raw.trim().replace(/\s+/g, " ");
 }
 
+/** Con lo que se compara un nombre: "Ángel", "ángel" y "Angel" son el mismo mesero. */
+export function nameKey(raw: string): string {
+  return cleanName(raw).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
 /** 8 dígitos al azar. Se muestran como "4821 0937" para que se dicten fácil. */
 function randomCode(): string {
   const [n] = crypto.getRandomValues(new Uint32Array(1));
@@ -33,11 +38,14 @@ export function formatCode(code: string): string {
   return `${code.slice(0, 4)} ${code.slice(4)}`;
 }
 
-/** Si el mensaje es un código de invitación ("4821 0937", "4821-0937"), sus 8 dígitos; si no, null. */
+/**
+ * El código de invitación que trae el mensaje, o null. Sirve aunque venga con más texto
+ * ("mi código es 4821-0937", o el mensaje entero que le reenvió la dueña), siempre que traiga
+ * uno solo.
+ */
 export function inviteCodeIn(text: string): string | null {
-  if (!/^[\d\s-]+$/.test(text)) return null;
-  const digits = text.replace(/\D/g, "");
-  return digits.length === 8 ? digits : null;
+  const found = text.match(/(?<!\d)\d{4}[\s-]?\d{4}(?!\d)/g);
+  return found?.length === 1 ? found[0].replace(/\D/g, "") : null;
 }
 
 /** Le pone a un mesero un código nuevo (el anterior deja de servir). Reintenta si el código ya existe. */
@@ -62,15 +70,15 @@ export async function addWaiter(db: D1Database, rawName: string, now = Date.now(
   const name = cleanName(rawName);
   const id = crypto.randomUUID();
   const result = await db
-    .prepare("INSERT INTO waiters (id, name, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING")
-    .bind(id, name, now)
+    .prepare("INSERT INTO waiters (id, name, name_key, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING")
+    .bind(id, name, nameKey(name), now)
     .run();
   if (result.meta.changes === 0) return null;
   return { name, ...(await setInvite(db, id, now)) };
 }
 
 export async function findWaiter(db: D1Database, rawName: string): Promise<Waiter | null> {
-  return db.prepare("SELECT * FROM waiters WHERE name = ?").bind(cleanName(rawName)).first<Waiter>();
+  return db.prepare("SELECT * FROM waiters WHERE name_key = ?").bind(nameKey(rawName)).first<Waiter>();
 }
 
 /** Código nuevo para un mesero que ya existe (se le perdió, o cambió de teléfono). */
@@ -83,8 +91,8 @@ export async function newInvite(db: D1Database, rawName: string, now = Date.now(
 /** Da de baja por nombre. Regresa el nombre como estaba guardado, o null si no existe. */
 export async function removeWaiter(db: D1Database, rawName: string): Promise<string | null> {
   const row = await db
-    .prepare("DELETE FROM waiters WHERE name = ? RETURNING name")
-    .bind(cleanName(rawName))
+    .prepare("DELETE FROM waiters WHERE name_key = ? RETURNING name")
+    .bind(nameKey(rawName))
     .first<{ name: string }>();
   return row?.name ?? null;
 }

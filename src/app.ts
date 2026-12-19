@@ -3,13 +3,13 @@ import { boardShell, loginForm } from "./board";
 import { checkCode, clearFailures, dailyCode, hasSession, isBlocked, registerFailure, sessionCookie } from "./access";
 import { handleMessage } from "./brain";
 import { cocinaStub } from "./cocina";
-import type { Env, Model } from "./env";
+import type { Env } from "./env";
 import { notifyDispatched, notifyFullBoard, notifyKitchen } from "./kitchen";
 import { dispatchTicket, getTicket, undoDispatch } from "./services/tickets";
-import { handleTelegram } from "./telegram";
+import { handleTelegram, type TelegramDeps } from "./telegram";
 
-// Las pruebas pasan un modelo simulado; en producción se crea el de DeepSeek.
-export type Deps = { model?: Model };
+// Las pruebas pasan un modelo y una transcripción simulados; en producción salen de TEXT_MODEL y STT_MODEL.
+export type Deps = TelegramDeps;
 
 function html(body: string, init: ResponseInit = {}): Response {
   const headers = new Headers(init.headers);
@@ -27,7 +27,7 @@ export async function handleRequest(request: Request, env: Env, deps: Deps = {})
   const method = request.method;
 
   if (method === "POST" && pathname === "/telegram") {
-    return handleTelegram(request, env, deps.model);
+    return handleTelegram(request, env, deps);
   }
 
   if (method === "GET" && pathname === "/sesion") {

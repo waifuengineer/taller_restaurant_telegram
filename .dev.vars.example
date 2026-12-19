@@ -1,5 +1,0 @@
-DEEPSEEK_API_KEY=sk-...
-TELEGRAM_WEBHOOK_SECRET=cambia-esto
-CODE_SECRET=cambia-esto-tambien
-# Habilita POST /dev/chat para probar el cerebro sin Telegram (npm run chat).
-DEV_CHAT=1

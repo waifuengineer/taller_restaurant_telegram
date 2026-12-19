@@ -8,7 +8,7 @@ sirve el tablero; la base es SQLite (D1); un Durable Object llamado "Cocina"
 le empuja las comandas a la tablet por WebSocket.
 
 ```
- Telegram ──webhook──▶ Worker ──▶ cerebro (LangGraph.js + DeepSeek)
+ Telegram ──webhook──▶ Worker ──▶ cerebro (LangGraph.js + DeepSeek / GPT / Gemini)
                          │  │
                          │  └──▶ D1 (SQLite): productos, meseros, órdenes, comandas…
                          │
@@ -67,9 +67,42 @@ incluido. El dominio propio es opcional y se puede poner después.
 
 La misma topología de cajitas de [topologia_ai.md](topologia_ai.md), portada
 a LangGraph.js: clasificar → extraer → actuar, a lo sumo dos llamadas al
-modelo por mensaje, respuestas con plantillas. El modelo es DeepSeek
-(`deepseek-chat`) vía `@langchain/deepseek`, con salidas estructuradas
+modelo por mensaje, respuestas con plantillas, con salidas estructuradas
 validadas con Zod.
+
+El modelo se elige con `TEXT_MODEL`, y el **prefijo del nombre decide el
+proveedor**, así que cambiar de uno a otro es cambiar una variable y poner su
+llave:
+
+| `TEXT_MODEL` | Proveedor | Cliente | Llave |
+|---|---|---|---|
+| `deepseek-flash` (default) | DeepSeek | `@langchain/deepseek` | `DEEPSEEK_API_KEY` |
+| `gpt-5.4-mini` | OpenAI | `@langchain/openai` | `OPENAI_API_KEY` |
+| `gemini-3.8-flash` | Google | `@langchain/google-genai` | `GEMINI_API_KEY` |
+
+Si falta la llave del proveedor elegido, el mensaje falla con un error que
+dice cuál poner; a la dueña el bot le muestra ese detalle, a los meseros solo
+que algo falló. (`deepseek-chat` ya no sirve: DeepSeek lo retiró en julio de
+2026.)
+
+### Voz a texto
+
+El mesero puede mandar una nota de voz en vez de escribir. El Worker la baja
+de Telegram (`getFile` y la descarga, para lo que sí necesita
+`TELEGRAM_BOT_TOKEN`), la transcribe y el texto entra al cerebro igual que si
+lo hubiera escrito. El bot contesta repitiendo lo que entendió (🎤 "…") para
+que el mesero cache un error de oído.
+
+`STT_MODEL` elige el proveedor con la misma regla del prefijo:
+
+| `STT_MODEL` | Cómo transcribe |
+|---|---|
+| `gpt-transcribe` (default) | OpenAI `POST /v1/audio/transcriptions`, multipart con el OGG. |
+| `gemini-3.8-flash` | Gemini Interactions API, con el audio en línea en base64 (`audio/ogg`). |
+
+Las notas de voz de Telegram son OGG/Opus, y los dos lo aceptan. Audios de más
+de 90 segundos no se transcriben (una orden cabe de sobra). Si la
+transcripción falla o sale vacía, el bot pide que lo escriban.
 
 Los grafos se compilan **una sola vez** al cargar el Worker, no en cada
 mensaje. La base de datos y el modelo le llegan a cada nodo en la
@@ -141,8 +174,8 @@ El bot recibe todo por webhook en `POST /telegram`. Telegram manda el header
 configurado; si no, se ignora.
 
 La respuesta al mesero va **en la misma respuesta HTTP del webhook**
-(`{"method": "sendMessage", …}`), así el Worker no necesita el token del bot
-ni hace llamadas de salida para contestar.
+(`{"method": "sendMessage", …}`), así el Worker no hace llamadas de salida
+para contestar. El token del bot solo se usa para bajar notas de voz.
 
 **Telegram no da el número de teléfono.** Solo da un id de usuario. Por eso,
 la primera vez el bot le pide al usuario que comparta su contacto con un
@@ -156,7 +189,7 @@ Los números de México se guardan sin el `1` viejo de celular
 Cada `update_id` se anota para no procesar dos veces el mismo mensaje si
 Telegram reintenta.
 
-Mensajes de voz: todavía no (el bot avisa que por ahora solo lee texto).
+Mensajes de voz: ver "Voz a texto" arriba.
 
 ### Seguridad del tablero: código del día
 
@@ -177,7 +210,7 @@ Mensajes de voz: todavía no (el bot avisa que por ahora solo lee texto).
 | Servicio | Límite | Cómo nos afecta |
 |---|---|---|
 | Workers | 100 000 peticiones/día | Cada mensaje de Telegram, cada despacho y cada conexión de la tablet cuenta una. Un puesto no llega ni a mil. |
-| Workers | 10 ms de CPU por petición | Esperar a DeepSeek no cuenta; armar el grafo sí, por eso se compila una vez. Es el primer riesgo a medir en producción. |
+| Workers | 10 ms de CPU por petición | Esperar al modelo no cuenta; armar el grafo sí, por eso se compila una vez. Es el primer riesgo a medir en producción. |
 | Workers | 3 MB de código comprimido | LangGraph.js + LangChain caben, pero hay que vigilarlo. |
 | Static Assets | ilimitado | La página y HTMX no cuentan. |
 | D1 | 5 M filas leídas y 100 000 escritas por día; 5 GB | Hay índices en lo que el tablero consulta. Si se pasa, D1 deja de responder hasta la medianoche UTC (6 PM en Monterrey). |
@@ -192,20 +225,22 @@ Variables en `wrangler.toml`:
 | Variable | Descripción |
 |---|---|
 | `ADMIN_PHONE` | Número de la dueña, como lo manda Telegram (`+5281…`). |
-| `BRAIN_MODEL` | Modelo de DeepSeek; por defecto `deepseek-chat`. |
+| `TEXT_MODEL` | Modelo del cerebro: `deepseek-flash` (default), `gpt-5.4-mini` o `gemini-3.8-flash`. |
+| `STT_MODEL` | Modelo de voz a texto: `gpt-transcribe` (default) o `gemini-3.8-flash`. |
 | `BILL_CLOSES_ORDER` | `"false"` (default): pedir la cuenta solo manda el desglose y la orden se cierra cuando el mesero avisa "ya pagó la mesa X". `"true"`: pedir la cuenta también cierra la orden, como antes. |
 | `BUSINESS_DAY_START_HOUR` | Hora local en que empieza la jornada del corte de caja; por defecto `"6"` (de 6:00 AM a 5:59 AM del día siguiente), para que el corte que se pide a las 2 AM sea el de la noche que acaba de terminar. |
 
-Secretos (`wrangler secret put NOMBRE`; en local van en `.dev.vars`):
+Secretos (`wrangler secret put NOMBRE`; en local van en `.env`, ver
+`.env.example`):
 
 | Secreto | Descripción |
 |---|---|
-| `DEEPSEEK_API_KEY` | API key de DeepSeek. |
+| `DEEPSEEK_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY` | Solo las de los proveedores de `TEXT_MODEL` y `STT_MODEL`. |
+| `TELEGRAM_BOT_TOKEN` | Para bajar las notas de voz. Sin él, el bot solo lee texto. |
 | `TELEGRAM_WEBHOOK_SECRET` | Lo que Telegram manda en el header secreto. Se elige al registrar el webhook. |
 | `CODE_SECRET` | Semilla del código del día y de la cookie. Si se cambia, todas las tablets tienen que volver a entrar. |
 
-El token del bot solo se usa una vez, a mano, para registrar el webhook (ver
-el README).
+El mismo token sirve para registrar el webhook (ver el README).
 
 ## Respaldo y portabilidad
 
@@ -222,5 +257,7 @@ muda.
 Vitest corriendo dentro del runtime de Workers (`@cloudflare/vitest-plugin`),
 con D1 y el Durable Object reales en local. El modelo de lenguaje nunca se
 llama: las pruebas le pasan al cerebro un modelo simulado que regresa la
-salida estructurada que daría DeepSeek en cada caso, validada con el mismo
-esquema Zod.
+salida estructurada que daría el modelo en cada caso, validada con el mismo
+esquema Zod. La voz igual: una transcripción simulada. Los clientes de cada
+proveedor se prueban aparte con `fetch` simulado (qué URL, qué llave y qué
+cuerpo mandan).

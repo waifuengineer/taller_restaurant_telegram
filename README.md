@@ -35,9 +35,11 @@ Todo corre en Cloudflare, en el plan gratuito y sin tarjeta:
   del día que el bot da con `/codigo`.
 - **Base**: SQLite (D1).
 
-Pendiente: dictar por voz. El corte de caja ya da lo cobrado y lo vendido por
-platillo; las gráficas, márgenes y la sugerencia de cuánta carne comprar
-quedan para cuando haya semanas de datos.
+El cerebro funciona con DeepSeek, GPT o Gemini, y la voz con GPT o Gemini:
+eliges el modelo en una variable y pones su llave.
+
+Pendiente: las gráficas, márgenes y la sugerencia de cuánta carne comprar,
+para cuando haya semanas de datos.
 
 ## Specs
 
@@ -63,7 +65,7 @@ npm install
 ### En local
 
 ```bash
-cp .dev.vars.example .dev.vars      # pon tu DEEPSEEK_API_KEY
+cp .env.example .env                # elige TEXT_MODEL / STT_MODEL y pon sus llaves
 npm run db:local                    # crea las tablas en el SQLite local
 npm run dev                         # http://localhost:8787
 ```
@@ -98,7 +100,7 @@ npm test
 
 Corren dentro del runtime de Workers con D1 y el Durable Object locales. El
 LLM nunca se llama: cada prueba le da al cerebro la salida estructurada que
-daría DeepSeek.
+daría el modelo, y la voz usa una transcripción simulada.
 
 ### Subirlo a Cloudflare
 
@@ -110,10 +112,11 @@ daría DeepSeek.
    npm run db:remote
    ```
 
-3. Guarda los secretos:
+3. Elige `TEXT_MODEL` y `STT_MODEL` en `wrangler.toml` y guarda los secretos:
 
    ```bash
-   npx wrangler secret put DEEPSEEK_API_KEY
+   npx wrangler secret put OPENAI_API_KEY            # solo las llaves de los modelos que elegiste
+   npx wrangler secret put TELEGRAM_BOT_TOKEN        # el de @BotFather, para las notas de voz
    npx wrangler secret put TELEGRAM_WEBHOOK_SECRET   # inventa uno largo
    npx wrangler secret put CODE_SECRET               # otro distinto
    ```
@@ -143,13 +146,15 @@ npx wrangler d1 export taqueria --remote --output respaldo.sql
 | Nombre | Dónde | Descripción |
 |---|---|---|
 | `ADMIN_PHONE` | `wrangler.toml` | Número de la dueña (`+5281…`) |
-| `BRAIN_MODEL` | `wrangler.toml` | Modelo de DeepSeek, por defecto `deepseek-chat` |
+| `TEXT_MODEL` | `wrangler.toml` | `deepseek-flash` (default), `gpt-5.4-mini` o `gemini-3.8-flash` |
+| `STT_MODEL` | `wrangler.toml` | `gpt-transcribe` (default) o `gemini-3.8-flash` |
 | `BILL_CLOSES_ORDER` | `wrangler.toml` | `"true"` hace que pedir la cuenta cierre la orden; por defecto `"false"` y se cierra con "ya pagó la mesa X" |
 | `BUSINESS_DAY_START_HOUR` | `wrangler.toml` | Hora en que empieza la jornada del corte (por defecto `"6"`: de 6 AM a 5:59 AM) |
-| `DEEPSEEK_API_KEY` | secreto | API key de DeepSeek |
+| `DEEPSEEK_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY` | secreto | Solo las de los modelos que uses |
+| `TELEGRAM_BOT_TOKEN` | secreto | Para bajar las notas de voz |
 | `TELEGRAM_WEBHOOK_SECRET` | secreto | Lo que Telegram manda en el header secreto del webhook |
 | `CODE_SECRET` | secreto | Semilla del código del día del tablero |
-| `DEV_CHAT` | solo `.dev.vars` | `1` habilita `npm run chat` |
+| `DEV_CHAT` | solo `.env` local | `1` habilita `npm run chat` |
 
 ## Estructura del repo
 

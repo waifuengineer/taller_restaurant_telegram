@@ -30,6 +30,18 @@ Feature: Dictar la orden por voz
     When manda un audio diciendo "mesa dos, dos de pastor y un refresco"
     Then la orden aparece en el tablero del cocinero
          (igual que si la hubiera escrito)
+         y el bot le repite lo que entendió del audio
+
+  Scenario: El audio no se entiende
+    Given el mesero tiene Telegram abierto
+    When manda un audio que no se pudo transcribir o salió vacío
+    Then el bot le pide que lo repita o lo escriba
+         y no captura nada
+
+  Scenario: El audio es muy largo
+    Given el mesero tiene Telegram abierto
+    When manda un audio de más de 90 segundos
+    Then el bot le pide que lo mande en partes más cortas
 ```
 
 ## Orden con modificadores

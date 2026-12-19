@@ -1,18 +1,29 @@
 // Webhook de Telegram. La respuesta al usuario va en la misma respuesta HTTP,
-// así no hace falta el token del bot ni llamadas de salida.
+// así no hacen falta llamadas de salida para contestar. El token del bot solo
+// se usa para bajar las notas de voz.
 import { dailyCode } from "./access";
 import { handleMessage, REJECTION, resolveRole } from "./brain";
 import type { Env, Model } from "./env";
 import { notifyKitchen } from "./kitchen";
 import { normalizePhone } from "./services/catalog";
+import { createTranscriber, downloadTelegramFile } from "./speech";
 
 const UPDATE_RETENTION_MS = 24 * 60 * 60 * 1000;
+
+// Una orden dictada cabe de sobra en 90 segundos; más largo suele ser un audio por error.
+export const MAX_VOICE_SECONDS = 90;
+
+/** De una nota de voz (file_id de Telegram) a texto. */
+export type VoiceToText = (fileId: string) => Promise<string>;
+
+// Las pruebas pasan un modelo y una transcripción simulados.
+export type TelegramDeps = { model?: Model; voiceToText?: VoiceToText };
 
 type TelegramMessage = {
   chat: { id: number };
   from?: { id: number };
   text?: string;
-  voice?: unknown;
+  voice?: { file_id: string; duration: number };
   contact?: { phone_number: string; user_id?: number };
 };
 
@@ -46,7 +57,15 @@ async function firstTime(db: D1Database, updateId: number): Promise<boolean> {
   return inserted.meta.changes > 0;
 }
 
-export async function handleTelegram(request: Request, env: Env, model?: Model): Promise<Response> {
+function defaultVoiceToText(env: Env): VoiceToText {
+  return async (fileId) => {
+    if (!env.TELEGRAM_BOT_TOKEN) throw new Error("Falta TELEGRAM_BOT_TOKEN: sin él no se pueden bajar las notas de voz.");
+    const audio = await downloadTelegramFile(env.TELEGRAM_BOT_TOKEN, fileId);
+    return createTranscriber(env)(audio);
+  };
+}
+
+export async function handleTelegram(request: Request, env: Env, deps: TelegramDeps = {}): Promise<Response> {
   if (request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.TELEGRAM_WEBHOOK_SECRET) {
     return new Response("No autorizado", { status: 401 });
   }
@@ -81,23 +100,50 @@ export async function handleTelegram(request: Request, env: Env, model?: Model):
   if (!phone) {
     return send(chatId, "Hola. Para usar el bot, comparte tu número con el botón de abajo.", ASK_CONTACT);
   }
+  const role = await resolveRole(env, phone);
 
-  if (message.voice) return send(chatId, "Por ahora solo leo mensajes de texto.");
-  const text = message.text?.trim();
+  // Nota de voz: se transcribe y sigue el mismo camino que un mensaje escrito.
+  let heard: string | null = null;
+  if (message.voice) {
+    if (!role) return send(chatId, REJECTION);
+    if (message.voice.duration > MAX_VOICE_SECONDS) {
+      return send(chatId, `El audio está muy largo. Mándalo en partes de menos de ${MAX_VOICE_SECONDS} segundos.`);
+    }
+    try {
+      heard = (await (deps.voiceToText ?? defaultVoiceToText(env))(message.voice.file_id)).trim();
+    } catch (err) {
+      console.error(err);
+      return send(chatId, problem(role, err, "No pude transcribir el audio. ¿Me lo escribes?"));
+    }
+    if (!heard) return send(chatId, "No entendí el audio. ¿Me lo repites o me lo escribes?");
+  }
+
+  const text = heard ?? message.text?.trim();
   if (!text) return new Response("ok");
 
   if (text === "/start") {
-    const role = await resolveRole(env, phone);
     return send(chatId, role ? "Hola, ya estás registrado. Mándame la orden." : REJECTION);
   }
 
   if (text === "/codigo") {
-    if (!(await resolveRole(env, phone))) return send(chatId, REJECTION);
+    if (!role) return send(chatId, REJECTION);
     const code = await dailyCode(env.CODE_SECRET);
     return send(chatId, `Código de hoy para el tablero de la cocina: ${code}\nCambia a medianoche.`);
   }
 
-  const { reply, kitchen } = await handleMessage(env, phone, text, model);
-  await notifyKitchen(env, kitchen);
-  return send(chatId, reply);
+  try {
+    const { reply, kitchen } = await handleMessage(env, phone, text, deps.model);
+    await notifyKitchen(env, kitchen);
+    // Con voz, se repite lo que se entendió para que el mesero cache un error de oído.
+    return send(chatId, heard ? `🎤 "${heard}"\n\n${reply}` : reply);
+  } catch (err) {
+    console.error(err);
+    return send(chatId, problem(role, err, "Algo falló de mi lado. Inténtalo otra vez en un momento."));
+  }
+}
+
+/** A la dueña se le dice qué falló (por ejemplo, qué llave falta); a los meseros, solo que falló. */
+function problem(role: string | null, err: unknown, generic: string): string {
+  if (role !== "admin") return generic;
+  return `${generic}\n(Detalle para la dueña: ${err instanceof Error ? err.message : String(err)})`;
 }
